@@ -113,7 +113,7 @@ export const HomePage: React.FC = () => {
               onClick={() => handleCategoryClick(name)}
               className="w-full text-left px-2 py-1.5 rounded-lg text-sm text-slate-700 hover:bg-slate-100 flex items-center gap-2"
             >
-              <img src={categoryIcon(name)} alt="" className="w-7 h-7 rounded-full object-cover border border-slate-200" />
+              <img src={categoryIcon(name)} alt="" className="w-7 h-7 rounded-full object-cover object-center border border-slate-200" />
               <span className="truncate">{name}</span>
             </button>
           ))}
@@ -129,7 +129,7 @@ export const HomePage: React.FC = () => {
             onClick={() => handleCategoryClick(name)}
             className="shrink-0 w-16 text-center"
           >
-            <img src={categoryIcon(name)} alt="" className="mx-auto w-12 h-12 rounded-full object-cover border border-slate-200 shadow-sm bg-white" />
+            <img src={categoryIcon(name)} alt="" className="mx-auto w-12 h-12 rounded-full object-cover object-center border border-slate-200 shadow-sm bg-white" />
             <span className="mt-1 block text-[10px] leading-tight text-slate-700 line-clamp-2">{name.split(' ')[0]}</span>
           </button>
         ))}
