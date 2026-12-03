@@ -1,7 +1,10 @@
 /**
  * Emails the shop when a new account is waiting for approval.
- * Skips quietly unless RESEND_API_KEY and ADMIN_NOTIFY_EMAIL are set.
- * Optional RESEND_FROM, default notifications@portaltech-katalog.vercel.app.
+ * RESEND_FROM overrides the sender. The default is Resend's shared test
+ * address, which works on a free account with no verified domain when the
+ * message goes to that account's owner.
+ * Failures return a non-2xx status and are logged without the API key.
+ * The signup client ignores this response, so registration still completes.
  */
 interface SignupBody {
   name?: string;
@@ -10,23 +13,34 @@ interface SignupBody {
   createdAt?: string;
 }
 
+const DEFAULT_FROM = 'Partshop Katalog <onboarding@resend.dev>';
+
+function logged(status: number, message: string): Response {
+  const key = process.env.RESEND_API_KEY || '';
+  const safe = key ? message.split(key).join('[redacted]') : message;
+  console.error(`notify-signup ${status}: ${safe}`);
+  return new Response(null, { status });
+}
+
 export async function POST(request: Request): Promise<Response> {
   const key = process.env.RESEND_API_KEY || '';
   const to = process.env.ADMIN_NOTIFY_EMAIL || '';
-  if (!key || !to) return new Response(null, { status: 204 });
+  if (!key || !to) {
+    return logged(503, 'RESEND_API_KEY or ADMIN_NOTIFY_EMAIL is not set');
+  }
 
   let body: SignupBody = {};
   try {
     body = (await request.json()) as SignupBody;
   } catch {
-    return new Response(null, { status: 204 });
+    return logged(400, 'invalid JSON body');
   }
 
   const name = String(body.name || 'Pelanggan').slice(0, 120);
   const email = String(body.email || '').slice(0, 120);
   const tier = body.requestedTier === 'end_user' ? 'End User' : 'Grosir';
   const when = String(body.createdAt || new Date().toISOString());
-  const from = process.env.RESEND_FROM || 'Partshop Katalog <notifications@portaltech-katalog.vercel.app>';
+  const from = process.env.RESEND_FROM || DEFAULT_FROM;
   const link = 'https://portaltech-katalog.vercel.app/';
 
   try {
@@ -43,9 +57,13 @@ export async function POST(request: Request): Promise<Response> {
         text: `Ada pendaftaran baru di Partshop.Katalog.\n\nNama: ${name}\nEmail: ${email}\nWaktu: ${when}\nTier diminta: ${tier}\n\nSetujui di halaman admin: ${link}`,
       }),
     });
-    if (!response.ok) return new Response(null, { status: 204 });
-  } catch {
-    return new Response(null, { status: 204 });
+    if (!response.ok) {
+      const detail = await response.text();
+      return logged(response.status >= 400 ? response.status : 502, `Resend ${response.status} ${detail}`);
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'request failed';
+    return logged(502, message);
   }
   return new Response(null, { status: 204 });
 }
