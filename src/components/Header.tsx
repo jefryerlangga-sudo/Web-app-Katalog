@@ -16,6 +16,7 @@ import {
 import { APP_NAME, configuredWhatsAppNumber } from '../config/app';
 import { useCatalog } from '../context/CatalogContext';
 import { BrandMark } from './BrandMark';
+import { LoyaltyCustomer } from '../pages/LoyaltyPanels';
 
 export const Header: React.FC = () => {
   const {
@@ -190,6 +191,9 @@ export const Header: React.FC = () => {
               <button type="button" onClick={() => setAccountOpen(false)} className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center" aria-label="Tutup">
                 <X className="w-4 h-4" />
               </button>
+            </div>
+            <div className="mt-3">
+              <LoyaltyCustomer />
             </div>
             <div className="mt-3 space-y-1 text-sm">
               <AccountLink icon={<ShoppingCart className="w-4 h-4" />} label={`Keranjang (${cartCount})`} onClick={() => setCurrentTab('cart')} />

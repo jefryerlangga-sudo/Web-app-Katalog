@@ -3,7 +3,7 @@ import { User, onAuthStateChanged } from 'firebase/auth';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { accountRoleLabel, isApprovedAccountRole, isStoredAccountRole, type AssignableAccountRole } from '../config/accountRole';
 import { APP_NAME, MAX_ORDER_LINES, isStorefrontProduct } from '../config/app';
-import { catalogModeFromPath, isBatteryProduct, type CatalogMode } from '../lib/catalogKind';
+import { catalogModeFromPath, isBatteryProduct, requestedTierFromPath, type CatalogMode } from '../lib/catalogKind';
 import type { CatalogTier } from '../config/pricing';
 import { BatchSaveProgress } from '../firebase/catalogBatch';
 import {
@@ -23,6 +23,9 @@ import {
   registerWithEmail,
 } from '../firebase/config';
 import { trackAddToCart, trackCheckout, trackProductOpen } from '../firebase/analyticsClient';
+import { bumpCartDemand } from '../firebase/demandStats';
+import { activeStar, readLoyaltySettings, readWallet } from '../firebase/loyaltyService';
+import { promoIsLive, readPromoTier } from '../firebase/promoSettings';
 import { buildWhatsAppOrderLink, createOrder } from '../firebase/ordersService';
 import { priceCart } from '../firebase/orderPricing';
 import { applyDealerCost } from '../firebase/productRecord';
@@ -108,7 +111,7 @@ interface CatalogContextType {
   updateCartQty: (productId: string, quantity: number) => void;
   removeFromCart: (productId: string) => void;
   clearCart: () => void;
-  checkout: (input: { customerPhone: string; note?: string; openWhatsApp?: boolean }) => Promise<{
+  checkout: (input: { customerPhone: string; note?: string; openWhatsApp?: boolean; pointsRedeemed?: number }) => Promise<{
     order: Order;
     whatsAppLink: string | null;
   }>;
@@ -411,6 +414,11 @@ export const CatalogProvider: React.FC<{ children: React.ReactNode }> = ({ child
     localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cart));
   }, [cart]);
 
+  if (typeof window !== 'undefined') {
+    const asked = requestedTierFromPath(window.location.pathname);
+    if (asked) sessionStorage.setItem('partshop-requested-tier', asked);
+  }
+
   useEffect(() => {
     const unsubAuth = onAuthStateChanged(auth, async (firebaseUser) => {
       setUser(firebaseUser);
@@ -449,6 +457,7 @@ export const CatalogProvider: React.FC<{ children: React.ReactNode }> = ({ child
           photoURL: typeof data.photoURL === 'string' ? data.photoURL : '',
           role: isStoredAccountRole(data.role) ? data.role : 'pending',
           phone: typeof data.phone === 'string' ? data.phone : '',
+          requestedRole: data.requestedRole === 'grosir' || data.requestedRole === 'end_user' ? data.requestedRole : undefined,
           createdAt: typeof data.createdAt === 'string' ? data.createdAt : '',
           updatedAt: typeof data.updatedAt === 'string' ? data.updatedAt : '',
         });
@@ -479,12 +488,19 @@ export const CatalogProvider: React.FC<{ children: React.ReactNode }> = ({ child
       setLoading(false);
     };
 
+    async function tierPromo(fallback: StorePromo | null): Promise<StorePromo | null> {
+      const tier = priceTier === 'end_user' ? 'end_user' : 'grosir';
+      const remote = await readPromoTier(tier);
+      if (!remote) return fallback;
+      return promoIsLive(remote) ? remote : { ...remote, active: false };
+    }
+
     async function loadPromo(firebaseUser: User) {
       try {
         const token = await firebaseUser.getIdToken();
         const catalog = await fetchAuthorizedCatalog(token);
         if (!active) return;
-        setPromo(catalog.promo);
+        if (active) setPromo(await tierPromo(catalog.promo));
       } catch {
         if (active) setPromo(null);
       }
@@ -526,7 +542,7 @@ export const CatalogProvider: React.FC<{ children: React.ReactNode }> = ({ child
       const cached = readCatalogCache(user.uid, priceTier);
       if (cached) {
         setProducts(cached.products);
-        setPromo(cached.promo);
+        setPromo(await tierPromo(cached.promo));
         setUsingPreviewCatalog(false);
         setLoading(false);
       } else {
@@ -540,10 +556,11 @@ export const CatalogProvider: React.FC<{ children: React.ReactNode }> = ({ child
         if (!active) return;
         if (catalog.tier !== priceTier) return;
         setProducts(catalog.products);
-        setPromo(catalog.promo);
+        const shown = await tierPromo(catalog.promo);
+        setPromo(shown);
         setUsingPreviewCatalog(false);
         setError(null);
-        writeCatalogCache(user.uid, catalog.tier, catalog.products, catalog.promo);
+        writeCatalogCache(user.uid, catalog.tier, catalog.products, shown || catalog.promo);
         setLoading(false);
       } catch (err) {
         if (!active) return;
@@ -809,6 +826,7 @@ export const CatalogProvider: React.FC<{ children: React.ReactNode }> = ({ child
       sku: product.sku,
       name: product.name,
     });
+    bumpCartDemand(product.sku);
   };
 
   const setSelectedProduct = useCallback((product: Product | null) => {
@@ -851,6 +869,7 @@ export const CatalogProvider: React.FC<{ children: React.ReactNode }> = ({ child
     customerPhone: string;
     note?: string;
     openWhatsApp?: boolean;
+    pointsRedeemed?: number;
   }) => {
     if (!user || !user.email) {
       setShowAuthModal(true);
@@ -858,6 +877,18 @@ export const CatalogProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
     if (usingPreviewCatalog) {
       throw new Error('Checkout membutuhkan katalog Firestore. Sampel lokal tidak bisa dipesan.');
+    }
+
+    let loyalty: { pointsRedeemed: number; pointValue: number; ogTenths: number; otherTenths: number } | undefined;
+    if (priceTier === 'grosir') {
+      const [settings, wallet] = await Promise.all([readLoyaltySettings(), readWallet(user.uid)]);
+      const star = activeStar(wallet);
+      loyalty = {
+        pointsRedeemed: input.pointsRedeemed || 0,
+        pointValue: settings.pointValue,
+        ogTenths: star.ogTenths,
+        otherTenths: star.otherTenths,
+      };
     }
 
     const order = await createOrder({
@@ -868,6 +899,7 @@ export const CatalogProvider: React.FC<{ children: React.ReactNode }> = ({ child
       cart,
       catalog: catalogProducts,
       note: input.note,
+      loyalty,
     });
 
     await updateCustomerPhone(user.uid, order.customerPhone).catch(() => undefined);

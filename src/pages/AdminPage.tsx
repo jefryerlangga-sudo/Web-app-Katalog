@@ -18,6 +18,8 @@ import { ExcelImportModal } from '../components/ExcelImportModal';
 import { useOverlayHistory } from '../lib/overlayHistory';
 import { CUSTOMER_CATALOG_DELAY_NOTE, isStorefrontProduct, listStorefrontCategories } from '../config/app';
 import { AccountApprovals } from '../components/AccountApprovals';
+import { PromoAdmin } from './PromoAdmin';
+import { LoyaltyAdmin } from './LoyaltyPanels';
 import { isPromoSku, listPromoProducts } from '../lib/promo';
 import { PromoBadge } from '../components/PromoBadge';
 import { ProductImage } from '../components/ProductImage';
@@ -205,6 +207,8 @@ export const AdminPage: React.FC = () => {
         <span className="shrink-0 text-[11px] font-bold text-purple-200">Buka</span>
       </button>
       <AccountApprovals />
+      <PromoAdmin />
+      <LoyaltyAdmin />
       {/* Header and Add Action */}
       <div className="bg-slate-800/90 border border-slate-700/80 p-4 rounded-3xl shadow-lg space-y-3">
         <div className="flex items-center justify-between">

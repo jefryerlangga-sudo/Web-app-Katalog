@@ -3,6 +3,8 @@ import { ArrowLeft, BarChart3, Download, MousePointerClick, ShoppingBag, Users }
 import { accountRoleLabel } from '../config/accountRole';
 import { useCatalog } from '../context/CatalogContext';
 import { listOrdersBetween, updateOrderStatus } from '../firebase/ordersService';
+import { creditOrderLoyalty } from '../firebase/loyaltyService';
+import { ReportCharts } from './ReportCharts';
 import { listAnalyticsDays } from '../firebase/reportsService';
 import { rupiah } from '../lib/money';
 import {
@@ -33,7 +35,7 @@ import {
 } from '../lib/analyticsAggregate';
 import type { Order, OrderStatus, UserProfile } from '../types/product';
 
-type Section = 'visits' | 'clicks' | 'purchases';
+type Section = 'visits' | 'clicks' | 'purchases' | 'grafik';
 
 const PRESETS: Array<{ id: RangePreset; label: string }> = [
   { id: 'today', label: 'Hari ini' },
@@ -44,6 +46,7 @@ const PRESETS: Array<{ id: RangePreset; label: string }> = [
 
 const SECTIONS: Array<{ id: Section; label: string }> = [
   { id: 'visits', label: 'Kunjungan' },
+  { id: 'grafik', label: 'Grafik' },
   { id: 'clicks', label: 'Klik' },
   { id: 'purchases', label: 'Pembelian' },
 ];
@@ -87,6 +90,7 @@ function ReportsWorkspace({
   onBack?: () => void;
   forceExample?: boolean;
 }) {
+  const { products } = useCatalog();
   const [preset, setPreset] = useState<RangePreset>('7d');
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
@@ -175,6 +179,10 @@ function ReportsWorkspace({
     setError(null);
     try {
       await updateOrderStatus(id, next);
+      if (next === 'confirmed' || next === 'completed') {
+        const order = orders?.find((entry) => entry.id === id);
+        if (order) await creditOrderLoyalty({ ...order, status: next }, products);
+      }
       setOrders((current) =>
         current?.map((order) => (order.id === id ? { ...order, status: next } : order)) ?? current
       );
@@ -279,7 +287,7 @@ function ReportsWorkspace({
           {range.capped ? ' · rentang dipotong ke 62 hari' : ''}
         </p>
 
-        <div className="grid grid-cols-3 gap-1.5">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-1.5">
           {SECTIONS.map((item) => (
             <button
               key={item.id}
@@ -310,6 +318,8 @@ function ReportsWorkspace({
       {loading && !example && (
         <p className="text-xs text-blue-300 px-1">Memuat laporan...</p>
       )}
+
+      {section === 'grafik' && visit && <ReportCharts report={visit} />}
 
       {section === 'visits' && visit && (
         <VisitSection

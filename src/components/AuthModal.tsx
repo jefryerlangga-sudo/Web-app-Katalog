@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Lock, LogIn, Mail, User, X } from 'lucide-react';
+import { LogIn, Mail, User, X } from 'lucide-react';
+import { PasswordField } from './PasswordField';
 import { APP_NAME } from '../config/app';
 import { useCatalog } from '../context/CatalogContext';
 import { BrandMark } from './BrandMark';
@@ -128,19 +129,11 @@ export const AuthModal: React.FC = () => {
           </label>
           <label className="block space-y-1">
             <span className="text-[10px] uppercase font-bold text-slate-400">Password</span>
-            <div className="relative">
-              <Lock className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
-              <input
-                type="password"
-                required
-                minLength={6}
-                autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                className="w-full bg-slate-800 border border-slate-700 rounded-xl pl-9 pr-3 py-2.5 text-sm text-white"
-                placeholder="Minimal 6 karakter"
-              />
-            </div>
+            <PasswordField
+              value={password}
+              onChange={setPassword}
+              autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+            />
           </label>
 
           {error && (

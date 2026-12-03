@@ -61,6 +61,7 @@ export const AccountApprovals: React.FC = () => {
                 <p className="text-[11px] text-slate-400 truncate">{person.email}</p>
                 <p className="text-[10px] font-bold uppercase tracking-wide text-amber-200 mt-1">
                   {accountRoleLabel(person.role)}
+                  {person.requestedRole ? ` · minta ${person.requestedRole === 'end_user' ? 'End User' : 'Grosir'}` : ''}
                 </p>
               </div>
               <RoleActions person={person} busy={busyUid === person.uid} onAssign={assign} />

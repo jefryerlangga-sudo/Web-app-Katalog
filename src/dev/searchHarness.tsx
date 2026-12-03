@@ -6,6 +6,9 @@ import { BottomNav } from '../components/BottomNav';
 import { SearchCatalogPage } from '../pages/SearchCatalogPage';
 import { BatteryPage } from '../pages/BatteryPage';
 import { HomePage } from '../pages/HomePage';
+import { ExampleReportsPage } from '../pages/ReportsPage';
+import { PromoAdmin } from '../pages/PromoAdmin';
+import { LoyaltyCustomer } from '../pages/LoyaltyPanels';
 import { catalogModeFromPath, type CatalogMode } from '../lib/catalogKind';
 import { Product, ProductFilterState } from '../types/product';
 
@@ -47,7 +50,7 @@ function sample(partial: Pick<Product, 'sku' | 'name' | 'brand' | 'compatibility
 }
 
 const products: Product[] = [
-  sample({ sku: 'PS-OLI-0591', name: 'Olike SV16 Speaker Bluetooth', brand: 'Olike', compatibility: 'HP Android', suggestedRetailPrice: 199000 }),
+  sample({ sku: 'PS-OLI-0591', name: 'Olike SV16 Speaker Bluetooth', brand: 'Olike', compatibility: 'HP Android', suggestedRetailPrice: 199000, isBestSeller: true, category: 'Audio & TWS Earbuds' }),
   sample({ sku: 'SPK-BRAND', name: 'Kabel Data Anyam', brand: 'SpeakerHouse', compatibility: 'Type-C', category: 'Kabel Data & Charging' }),
   sample({ sku: 'HOLD-1', name: 'Holder Dashboard', brand: 'Baseus', compatibility: 'Speaker mini di mobil', category: 'Holder & Mount HP' }),
   sample({ sku: 'LED-1', name: 'Advance LED Sensor Lighting P300E', brand: 'Advance', compatibility: 'Rumah', category: 'Lainnya', suggestedRetailPrice: 265000 }),
@@ -142,7 +145,13 @@ function Harness() {
       <div className="min-h-screen bg-[#f5f5f5] text-slate-900">
         <Header />
         <main className="max-w-md lg:max-w-[1400px] mx-auto p-3 lg:px-6">
-          {catalogMode === 'baterai' ? (
+          {new URLSearchParams(window.location.search).get('layar') === 'poin' ? (
+            <div className="bg-white rounded-3xl p-4"><LoyaltyCustomer preview={{ points: 24, level: 2, spend: 3_200_000 }} /></div>
+          ) : new URLSearchParams(window.location.search).get('layar') === 'promo' ? (
+            <PromoAdmin />
+          ) : new URLSearchParams(window.location.search).get('layar') === 'laporan' ? (
+            <ExampleReportsPage />
+          ) : catalogMode === 'baterai' ? (
             <BatteryPage />
           ) : currentTab === 'search' ? (
             <SearchCatalogPage />

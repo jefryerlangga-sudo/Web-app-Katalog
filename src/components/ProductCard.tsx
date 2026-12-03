@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Scale,
   Check,
@@ -15,6 +15,8 @@ import { ProductImage } from './ProductImage';
 import { PromoBadge } from './PromoBadge';
 import { dealerQuote, rupiah } from '../lib/money';
 import { isPromoSku, promoStockLabel } from '../lib/promo';
+import { QtySheet } from './QtySheet';
+import { topDemand } from '../firebase/demandStats';
 
 interface ProductCardProps {
   product: Product;
@@ -36,7 +38,32 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, promoView, va
     compareList,
     addToCart,
     promo,
+    activeProducts,
+    batteryProducts,
   } = useCatalog();
+  const [qtyOpen, setQtyOpen] = useState(false);
+  const [suggestions, setSuggestions] = useState<Product[]>([]);
+
+  useEffect(() => {
+    if (!qtyOpen) return;
+    const catalog = [...activeProducts, ...batteryProducts];
+    topDemand(8).then((rows) => {
+      const ranked = rows
+        .map((row) => catalog.find((item) => item.sku === row.sku))
+        .filter((item): item is Product => Boolean(item && item.sku !== product.sku));
+      const fallback = catalog.filter((item) => item.isBestSeller && item.sku !== product.sku);
+      setSuggestions((ranked.length ? ranked : fallback).slice(0, 3));
+    });
+  }, [qtyOpen, activeProducts, batteryProducts, product.sku]);
+
+  const sheet = qtyOpen ? (
+    <QtySheet
+      product={product}
+      suggestions={suggestions}
+      onClose={() => setQtyOpen(false)}
+      onConfirm={(quantity) => addToCart(product, quantity)}
+    />
+  ) : null;
 
   const [copiedPitch, setCopiedPitch] = useState(false);
 
@@ -85,6 +112,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, promoView, va
   if (variant === 'tile') {
     const price = promoView?.promoPrice ?? product.suggestedRetailPrice;
     return (
+      <>
       <button
         type="button"
         onClick={() => setSelectedProduct(product)}
@@ -117,7 +145,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, promoView, va
           <span
             onClick={(event) => {
               event.stopPropagation();
-              addToCart(product, 1);
+              setQtyOpen(true);
             }}
             className="mt-1 h-7 rounded-lg bg-[#0B1B3A] text-white text-[11px] font-bold flex items-center justify-center gap-1"
           >
@@ -125,10 +153,13 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, promoView, va
           </span>
         </div>
       </button>
+      {sheet}
+      </>
     );
   }
 
   return (
+    <>
     <div
       onClick={() => setSelectedProduct(product)}
       className="group relative bg-slate-800/90 rounded-2xl border border-slate-700/80 p-3 shadow-md hover:border-slate-600 active:scale-[0.99] transition-all flex flex-col gap-2.5 cursor-pointer overflow-hidden"
@@ -321,7 +352,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, promoView, va
         <button
           onClick={(event) => {
             event.stopPropagation();
-            addToCart(product, 1);
+            setQtyOpen(true);
           }}
           disabled={product.isActive === false}
           className="py-1.5 px-3 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white flex items-center gap-1"
@@ -339,5 +370,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, promoView, va
         </button>
       </div>
     </div>
+    {sheet}
+    </>
   );
 };

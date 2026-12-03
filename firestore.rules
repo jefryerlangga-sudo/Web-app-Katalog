@@ -91,8 +91,9 @@ service cloud.firestore {
 
     function userProfileShape(data) {
       return data.keys().hasOnly([
-          'uid', 'email', 'displayName', 'photoURL', 'role', 'phone', 'createdAt', 'updatedAt'
+          'uid', 'email', 'displayName', 'photoURL', 'role', 'phone', 'createdAt', 'updatedAt', 'requestedRole'
         ]) &&
+        (!data.keys().hasAny(['requestedRole']) || data.requestedRole in ['grosir', 'end_user', '']) &&
         data.uid is string && data.uid.size() > 0 &&
         data.email is string && data.email.size() > 0 && data.email.size() <= 120 &&
         data.displayName is string && data.displayName.size() > 0 && data.displayName.size() <= 120 &&
@@ -164,6 +165,7 @@ service cloud.firestore {
       return data.keys().hasOnly([
           'userId', 'customerName', 'customerEmail', 'customerPhone',
           'lineCount', 'productIds', 'itemCount', 'subtotal', 'total',
+          'pointsDiscount', 'pointsRedeemed',
           'status', 'note', 'createdAt', 'updatedAt'
         ])
         && data.userId == request.auth.uid
@@ -185,7 +187,8 @@ service cloud.firestore {
         && data.itemCount <= 4950
         && data.subtotal is number
         && data.subtotal >= 0
-        && data.total == data.subtotal
+        && pointsDiscountOk(data)
+        && data.total == data.subtotal - orderPointsOff(data)
         && data.status == 'pending'
         && data.note is string
         && data.note.size() <= 500
@@ -199,6 +202,43 @@ service cloud.firestore {
       return lineId.matches('^([0-9]|[1-4][0-9])$');
     }
 
+    function orderPointsOff(data) {
+      return data.keys().hasAny(['pointsDiscount']) ? data.pointsDiscount : 0;
+    }
+
+    function pointsDiscountOk(data) {
+      let off = orderPointsOff(data);
+      let configPath = /databases/$(database)/documents/loyaltySettings/config;
+      let minPoints = exists(configPath) ? get(configPath).data.redeemMin : 10;
+      let pointValue = exists(configPath) ? get(configPath).data.pointValue : 1000;
+      return off == 0 || (
+        off is int && off > 0
+        && data.pointsRedeemed is int
+        && data.pointsRedeemed >= minPoints
+        && off == data.pointsRedeemed * pointValue
+        && off <= data.subtotal
+        && data.pointsRedeemed <= get(/databases/$(database)/documents/loyaltyWallets/$(request.auth.uid)).data.points
+      );
+    }
+
+    function itemDiscount(data) {
+      return data.keys().hasAny(['lineDiscount']) ? data.lineDiscount : 0;
+    }
+
+    // Hard caps: OG 10% (100 tenths), HX and LF 5% (50 tenths). Wallet cannot raise them.
+    function starLineOk(product, price, qty, discount) {
+      let hard = product.brand == 'OG' ? 100 : 50;
+      let wallet = get(/databases/$(database)/documents/loyaltyWallets/$(request.auth.uid)).data;
+      let earned = product.brand == 'OG' ? wallet.starOgTenths : wallet.starOtherTenths;
+      let cap = earned < hard ? earned : hard;
+      return discount == 0 || (
+        discount is int
+        && discount > 0
+        && product.category == 'Baterai'
+        && discount <= price * qty * cap / 1000
+      );
+    }
+
     function orderItemOk(orderId, lineId, data) {
       let header = get(/databases/$(database)/documents/orders/$(orderId)).data;
       let product = get(/databases/$(database)/documents/products/$(data.productId)).data;
@@ -209,7 +249,7 @@ service cloud.firestore {
         && header.userId == request.auth.uid
         && header.status == 'pending'
         && header.productIds[int(lineId)] == data.productId
-        && data.keys().hasOnly(['userId', 'productId', 'sku', 'name', 'unitPrice', 'quantity', 'lineTotal'])
+        && data.keys().hasOnly(['userId', 'productId', 'sku', 'name', 'unitPrice', 'quantity', 'lineTotal', 'lineDiscount'])
         && data.userId == request.auth.uid
         && data.productId is string
         && product.isActive == true
@@ -219,7 +259,8 @@ service cloud.firestore {
         && data.quantity > 0
         && data.quantity <= 99
         && data.unitPrice == price
-        && data.lineTotal == price * data.quantity;
+        && starLineOk(product, price, data.quantity, itemDiscount(data))
+        && data.lineTotal == price * data.quantity - itemDiscount(data);
     }
 
     match /products/{productId} {
@@ -326,6 +367,47 @@ service cloud.firestore {
     }
 
     // Retained collection. A document here does not grant catalog or order writes.
+    match /loyaltySettings/{docId} {
+      allow read: if isSignedIn() && isApprovedBuyer();
+      allow write: if isVerifiedMasterAdmin() && docId == 'config';
+    }
+
+    match /loyaltyWallets/{userId} {
+      allow read: if isSignedIn() && (request.auth.uid == userId || isVerifiedMasterAdmin());
+      allow write: if isVerifiedMasterAdmin();
+    }
+
+    match /promoSettings/{tier} {
+      allow read: if isVerifiedMasterAdmin() || (
+        isSignedIn() && isApprovedBuyer() && (
+          (tier == 'grosir' && buyerDoc().role != 'end_user') ||
+          (tier == 'end_user' && buyerDoc().role == 'end_user')
+        )
+      );
+      allow write: if isVerifiedMasterAdmin() && tier in ['grosir', 'end_user'];
+    }
+
+    match /demandStats/{sku} {
+      allow get, list: if isSignedIn() && isApprovedBuyer();
+      allow create: if isSignedIn() && isApprovedBuyer()
+        && request.resource.data.sku == sku
+        && request.resource.data.carts == 1
+        && request.resource.data.orders == 0
+        && request.resource.data.score == 1;
+      allow update: if isVerifiedMasterAdmin() || (
+        isSignedIn() && isApprovedBuyer()
+        && request.resource.data.sku == resource.data.sku
+        && request.resource.data.orders == resource.data.orders
+        && request.resource.data.carts == resource.data.carts + 1
+        && request.resource.data.score == resource.data.score + 1
+      );
+      allow delete: if isVerifiedMasterAdmin();
+    }
+
+    match /loyaltyCredits/{orderId} {
+      allow read, write: if isVerifiedMasterAdmin();
+    }
+
     match /admins/{adminId} {
       allow get, list: if isVerifiedMasterAdmin();
       allow create, update, delete: if isVerifiedMasterAdmin();
