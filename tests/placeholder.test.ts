@@ -41,6 +41,38 @@ test('empty and broken image URLs resolve to the local placeholder', () => {
   assert.match(svg, /Foto belum tersedia/);
 });
 
+test('CSP img-src keeps the catalog image hosts and no open https wildcard', () => {
+  const config = JSON.parse(readFileSync(new URL('../vercel.json', import.meta.url), 'utf8')) as {
+    headers: Array<{ headers: Array<{ key: string; value: string }> }>;
+  };
+  const csp = config.headers.flatMap((group) => group.headers).find((header) => header.key === 'Content-Security-Policy');
+  assert.ok(csp);
+  const imgSrc = csp.value.split(';').map((part) => part.trim()).find((part) => part.startsWith('img-src '));
+  assert.ok(imgSrc);
+  for (const host of [
+    'https://*.ibyteimg.com',
+    'https://*.tokopedia.net',
+    'https://*.tokopedia-static.net',
+    'https://*.firebasestorage.app',
+    'https://images.unsplash.com',
+    'https://firebasestorage.googleapis.com',
+    'https://storage.googleapis.com',
+    'https://*.googleusercontent.com',
+    'https://portaltech-katalog.vercel.app',
+    "'self'",
+    'data:',
+    'blob:',
+  ]) {
+    assert.equal(imgSrc.includes(host), true, host);
+  }
+  assert.equal(/(^|\s)https:(\s|$)/.test(imgSrc), false);
+
+  const component = readFileSync(new URL('../src/components/ProductImage.tsx', import.meta.url), 'utf8');
+  assert.match(component, /alt=""/);
+  assert.match(component, /onLoad/);
+  assert.equal(component.includes('alt={alt}'), false);
+});
+
 test('a blank image is stored empty instead of a remote stock photo', () => {
   const { publicData } = splitCatalogWrite(sample('   '));
   assert.equal(publicData.imageUrl, '');
