@@ -7,6 +7,7 @@ import {
 } from '../config/accountRole';
 import { UserProfile, UserRole } from '../types/product';
 import { isMasterAdminUser } from '../config/app';
+import { knownSalesName, storedSalesCode } from '../lib/salesRep';
 
 const COLLECTION = 'users';
 const REQUEST_KEY = 'partshop-requested-tier';
@@ -18,11 +19,14 @@ function requestedRoleFromSession(): 'grosir' | 'end_user' | '' {
 }
 
 function notifyNewAccount(profile: UserProfile, requestedTier: string): void {
+  const salesRepCode = profile.salesRepCode || '';
   const body = JSON.stringify({
     name: profile.displayName,
     email: profile.email,
     requestedTier: requestedTier || 'grosir',
     createdAt: profile.createdAt,
+    salesRepCode,
+    salesRepName: knownSalesName(salesRepCode),
   });
   fetch('/api/notify-signup', {
     method: 'POST',
@@ -83,12 +87,14 @@ export async function ensureUserProfile(user: User): Promise<UserProfile> {
         role: storedRole(data.role),
         phone: typeof data.phone === 'string' ? data.phone : '',
         requestedRole: data.requestedRole === 'grosir' || data.requestedRole === 'end_user' ? data.requestedRole : '',
+        salesRepCode: typeof data.salesRepCode === 'string' ? data.salesRepCode : '',
         createdAt: typeof data.createdAt === 'string' ? data.createdAt : now,
         updatedAt: now,
       };
     }
 
     const asked = requestedRoleFromSession();
+    const salesRepCode = storedSalesCode();
     const created: UserProfile = {
       uid: user.uid,
       email,
@@ -97,6 +103,7 @@ export async function ensureUserProfile(user: User): Promise<UserProfile> {
       role: 'pending',
       phone: '',
       ...(asked ? { requestedRole: asked } : {}),
+      ...(salesRepCode ? { salesRepCode } : {}),
       createdAt: now,
       updatedAt: now,
     };
@@ -112,6 +119,18 @@ export async function updateCustomerPhone(uid: string, phone: string): Promise<v
   try {
     await updateDoc(doc(db, COLLECTION, uid), {
       phone,
+      updatedAt: new Date().toISOString(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `${COLLECTION}/${uid}`);
+  }
+}
+
+export async function setUserSalesLink(uid: string, salesRepCode: string, role?: AssignableAccountRole): Promise<void> {
+  try {
+    await updateDoc(doc(db, COLLECTION, uid), {
+      salesRepCode,
+      ...(role ? { role } : {}),
       updatedAt: new Date().toISOString(),
     });
   } catch (error) {
@@ -147,6 +166,7 @@ export function subscribeToUsers(
           role: storedRole(data.role),
           phone: typeof data.phone === 'string' ? data.phone : '',
           requestedRole: data.requestedRole === 'grosir' || data.requestedRole === 'end_user' ? data.requestedRole : undefined,
+          salesRepCode: typeof data.salesRepCode === 'string' ? data.salesRepCode : '',
           createdAt: typeof data.createdAt === 'string' ? data.createdAt : '',
           updatedAt: typeof data.updatedAt === 'string' ? data.updatedAt : '',
         };

@@ -96,6 +96,7 @@ function orderPayload(uid: string, email: string, overrides: Record<string, unkn
     total: unitPrice * quantity,
     status: 'pending',
     note: '',
+    salesRepCode: 'jefry',
     createdAt: now,
     updatedAt: now,
     ...overrides,
@@ -692,4 +693,54 @@ test('end user prices that are not multiples of 1000 match the client formula', 
     subtotal: 199000,
     total: 199000,
   })));
+});
+
+test('sales reads only their customers and orders and cannot see wholesale or reassign', async () => {
+  const now = '2026-11-08T12:00:00.000Z';
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await setDoc(doc(db, 'users', 'ketut'), {
+      ...profile('ketut', 'ketut@example.com', 'sales'),
+      salesRepCode: 'ketut',
+    });
+    await setDoc(doc(db, 'users', 'mine'), {
+      ...profile('mine', 'mine@example.com', 'grosir'),
+      salesRepCode: 'ketut',
+    });
+    await setDoc(doc(db, 'users', 'other'), {
+      ...profile('other', 'other@example.com', 'grosir'),
+      salesRepCode: 'jefry',
+    });
+    await setDoc(doc(db, 'orders', 'ORD-MINE'), {
+      ...headerFrom(orderPayload('mine', 'mine@example.com', { salesRepCode: 'ketut' })),
+    });
+    await setDoc(doc(db, 'orders', 'ORD-OTHER'), {
+      ...headerFrom(orderPayload('other', 'other@example.com')),
+    });
+    await setDoc(doc(db, 'productAdmin', PRODUCT_ID), { wholesalePrice: 1000, updatedAt: now });
+    await setDoc(doc(db, 'products', PRODUCT_ID), validProduct());
+  });
+
+  const sales = dbFor('ketut', 'ketut@example.com', true);
+  const customer = dbFor('mine', 'mine@example.com', true);
+  await assertSucceeds(getDocs(query(collection(sales, 'users'), where('salesRepCode', '==', 'ketut'))));
+  await assertFails(getDocs(collection(sales, 'users')));
+  await assertFails(getDoc(doc(sales, 'users', 'other')));
+  await assertSucceeds(getDocs(query(collection(sales, 'orders'), where('salesRepCode', '==', 'ketut'))));
+  await assertFails(getDoc(doc(sales, 'orders', 'ORD-OTHER')));
+  await assertFails(getDoc(doc(sales, 'productAdmin', PRODUCT_ID)));
+  await assertFails(getDoc(doc(sales, 'products', PRODUCT_ID)));
+  await assertFails(updateDoc(doc(sales, 'users', 'mine'), {
+    salesRepCode: 'jefry',
+    updatedAt: '2026-11-08T18:00:00.000Z',
+  }));
+  await assertFails(updateDoc(doc(customer, 'users', 'mine'), {
+    salesRepCode: 'jefry',
+    updatedAt: '2026-11-08T18:00:00.000Z',
+  }));
+  const master = dbFor('master-1', MASTER_EMAIL, true);
+  await assertSucceeds(updateDoc(doc(master, 'users', 'mine'), {
+    salesRepCode: 'jefry',
+    updatedAt: '2026-11-08T18:00:00.000Z',
+  }));
 });

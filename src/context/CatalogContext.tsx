@@ -2,8 +2,10 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { User, onAuthStateChanged } from 'firebase/auth';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { accountRoleLabel, isApprovedAccountRole, isStoredAccountRole, type AssignableAccountRole } from '../config/accountRole';
-import { APP_NAME, MAX_ORDER_LINES, isStorefrontProduct } from '../config/app';
+import { APP_NAME, MAX_ORDER_LINES, configuredWhatsAppNumber, isStorefrontProduct } from '../config/app';
 import { catalogModeFromPath, isBatteryProduct, requestedTierFromPath, type CatalogMode } from '../lib/catalogKind';
+import { knownSalesName, rememberSalesCode } from '../lib/salesRep';
+import { readSalesRep } from '../firebase/salesReps';
 import type { CatalogTier } from '../config/pricing';
 import { BatchSaveProgress } from '../firebase/catalogBatch';
 import {
@@ -39,7 +41,7 @@ import {
   subscribeToProducts,
   toggleProductActive,
 } from '../firebase/productsService';
-import { ensureUserProfile, resolveIsAdmin, setUserRole, subscribeToUsers, updateCustomerPhone } from '../firebase/usersService';
+import { ensureUserProfile, resolveIsAdmin, setUserRole, setUserSalesLink, subscribeToUsers, updateCustomerPhone } from '../firebase/usersService';
 import {
   CanvasserProfile,
   CartItem,
@@ -84,6 +86,7 @@ interface CatalogContextType {
   pendingCount: number;
   accountLabel: string;
   setAccountRole: (uid: string, role: AssignableAccountRole) => Promise<void>;
+  setSalesLink: (uid: string, salesRepCode: string, role?: AssignableAccountRole) => Promise<void>;
   syncCatalog: () => Promise<void>;
   canvasserProfile: CanvasserProfile;
   showAuthModal: boolean;
@@ -202,7 +205,7 @@ export const CatalogProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const priceTier = useMemo<CatalogTier | null>(() => {
     if (isAdmin) return 'grosir';
     if (userProfile?.role === 'end_user') return 'end_user';
-    if (userProfile?.role === 'grosir' || userProfile?.role === 'customer') return 'grosir';
+    if (userProfile?.role === 'grosir' || userProfile?.role === 'customer' || userProfile?.role === 'sales') return 'grosir';
     return null;
   }, [isAdmin, userProfile]);
   const gate = useMemo<'loading' | 'signed-out' | 'pending' | 'rejected' | 'ready'>(() => {
@@ -417,6 +420,7 @@ export const CatalogProvider: React.FC<{ children: React.ReactNode }> = ({ child
   if (typeof window !== 'undefined') {
     const asked = requestedTierFromPath(window.location.pathname);
     if (asked) sessionStorage.setItem('partshop-requested-tier', asked);
+    rememberSalesCode(window.location.pathname, window.location.search);
   }
 
   useEffect(() => {
@@ -458,6 +462,7 @@ export const CatalogProvider: React.FC<{ children: React.ReactNode }> = ({ child
           role: isStoredAccountRole(data.role) ? data.role : 'pending',
           phone: typeof data.phone === 'string' ? data.phone : '',
           requestedRole: data.requestedRole === 'grosir' || data.requestedRole === 'end_user' ? data.requestedRole : undefined,
+          salesRepCode: typeof data.salesRepCode === 'string' ? data.salesRepCode : '',
           createdAt: typeof data.createdAt === 'string' ? data.createdAt : '',
           updatedAt: typeof data.updatedAt === 'string' ? data.updatedAt : '',
         });
@@ -735,6 +740,10 @@ export const CatalogProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setViewModeState('customer');
   };
 
+  const setSalesLink = async (uid: string, salesRepCode: string, role?: AssignableAccountRole) => {
+    await setUserSalesLink(uid, salesRepCode, role);
+  };
+
   const setAccountRole = async (uid: string, role: AssignableAccountRole) => {
     requireAdmin(isAdmin);
     await setUserRole(uid, role);
@@ -880,7 +889,7 @@ export const CatalogProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
 
     let loyalty: { pointsRedeemed: number; pointValue: number; ogTenths: number; otherTenths: number } | undefined;
-    if (priceTier === 'grosir') {
+    if (priceTier === 'grosir' && userProfile?.role !== 'sales') {
       const [settings, wallet] = await Promise.all([readLoyaltySettings(), readWallet(user.uid)]);
       const star = activeStar(wallet);
       loyalty = {
@@ -891,6 +900,11 @@ export const CatalogProvider: React.FC<{ children: React.ReactNode }> = ({ child
       };
     }
 
+    const salesRepCode = userProfile?.salesRepCode || 'jefry';
+    const rep = await readSalesRep(salesRepCode);
+    const salesRepName = knownSalesName(salesRepCode, rep?.name || '');
+    const waNumber = rep?.active && rep.waNumber ? rep.waNumber : configuredWhatsAppNumber();
+
     const order = await createOrder({
       userId: user.uid,
       customerName: user.displayName || userProfile?.displayName || 'Pelanggan',
@@ -900,12 +914,14 @@ export const CatalogProvider: React.FC<{ children: React.ReactNode }> = ({ child
       catalog: catalogProducts,
       note: input.note,
       loyalty,
+      salesRepCode,
+      salesRepName,
     });
 
     await updateCustomerPhone(user.uid, order.customerPhone).catch(() => undefined);
     clearCart();
 
-    const whatsAppLink = input.openWhatsApp === false ? null : buildWhatsAppOrderLink(order);
+    const whatsAppLink = input.openWhatsApp === false ? null : buildWhatsAppOrderLink(order, waNumber);
     trackCheckout(
       order.items.map((item) => ({ id: item.productId, sku: item.sku, name: item.name })),
       Boolean(whatsAppLink)
@@ -952,6 +968,7 @@ export const CatalogProvider: React.FC<{ children: React.ReactNode }> = ({ child
         pendingCount,
         accountLabel,
         setAccountRole,
+        setSalesLink,
         syncCatalog,
         canvasserProfile,
         showAuthModal,

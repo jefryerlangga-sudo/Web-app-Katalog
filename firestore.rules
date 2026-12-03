@@ -91,9 +91,10 @@ service cloud.firestore {
 
     function userProfileShape(data) {
       return data.keys().hasOnly([
-          'uid', 'email', 'displayName', 'photoURL', 'role', 'phone', 'createdAt', 'updatedAt', 'requestedRole'
+          'uid', 'email', 'displayName', 'photoURL', 'role', 'phone', 'createdAt', 'updatedAt', 'requestedRole', 'salesRepCode'
         ]) &&
         (!data.keys().hasAny(['requestedRole']) || data.requestedRole in ['grosir', 'end_user', '']) &&
+        (!data.keys().hasAny(['salesRepCode']) || data.salesRepCode.matches('^[a-z0-9_-]{1,32}$')) &&
         data.uid is string && data.uid.size() > 0 &&
         data.email is string && data.email.size() > 0 && data.email.size() <= 120 &&
         data.displayName is string && data.displayName.size() > 0 && data.displayName.size() <= 120 &&
@@ -104,7 +105,11 @@ service cloud.firestore {
     }
 
     function isStoredRole(role) {
-      return role in ['pending', 'rejected', 'grosir', 'end_user', 'customer'];
+      return role in ['pending', 'rejected', 'grosir', 'end_user', 'customer', 'sales'];
+    }
+
+    function isSalesCode(value) {
+      return value is string && value.matches('^[a-z0-9_-]{1,32}$');
     }
 
     function isPendingSignup(data) {
@@ -129,8 +134,15 @@ service cloud.firestore {
 
     function isAdminRoleUpdate() {
       return isVerifiedMasterAdmin() &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role', 'updatedAt']) &&
-        request.resource.data.role in ['pending', 'rejected', 'grosir', 'end_user'] &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role', 'salesRepCode', 'updatedAt']) &&
+        (
+          request.resource.data.role == resource.data.role ||
+          request.resource.data.role in ['pending', 'rejected', 'grosir', 'end_user', 'sales']
+        ) &&
+        (
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['salesRepCode']) ||
+          isSalesCode(request.resource.data.salesRepCode)
+        ) &&
         isIsoLike(request.resource.data.updatedAt);
     }
 
@@ -149,7 +161,7 @@ service cloud.firestore {
     function isApprovedBuyer() {
       return isVerifiedMasterAdmin() || (
         exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
-        buyerDoc().role in ['grosir', 'end_user', 'customer']
+        buyerDoc().role in ['grosir', 'end_user', 'customer', 'sales']
       );
     }
 
@@ -161,11 +173,22 @@ service cloud.firestore {
       return !isVerifiedMasterAdmin() && buyerDoc().role == 'end_user';
     }
 
+    function profileSalesCode() {
+      return buyerDoc().keys().hasAny(['salesRepCode']) && isSalesCode(buyerDoc().salesRepCode)
+        ? buyerDoc().salesRepCode
+        : 'jefry';
+    }
+
+    function isSalesUser() {
+      return isSignedIn() && buyerDoc().role == 'sales' && isSalesCode(buyerDoc().salesRepCode);
+    }
+
     function isOrderHeader(data) {
       return data.keys().hasOnly([
           'userId', 'customerName', 'customerEmail', 'customerPhone',
           'lineCount', 'productIds', 'itemCount', 'subtotal', 'total',
           'pointsDiscount', 'pointsRedeemed',
+          'salesRepCode', 'salesRepName',
           'status', 'note', 'createdAt', 'updatedAt'
         ])
         && data.userId == request.auth.uid
@@ -188,6 +211,8 @@ service cloud.firestore {
         && data.subtotal is number
         && data.subtotal >= 0
         && pointsDiscountOk(data)
+        && data.salesRepCode == profileSalesCode()
+        && (!data.keys().hasAny(['salesRepName']) || (data.salesRepName is string && data.salesRepName.size() > 0 && data.salesRepName.size() <= 80))
         && data.total == data.subtotal - orderPointsOff(data)
         && data.status == 'pending'
         && data.note is string
@@ -276,8 +301,13 @@ service cloud.firestore {
     }
 
     match /users/{userId} {
-      allow get: if isSignedIn() && (request.auth.uid == userId || isVerifiedMasterAdmin());
-      allow list: if isVerifiedMasterAdmin();
+      allow get: if isSignedIn() && (
+        request.auth.uid == userId || isVerifiedMasterAdmin() ||
+        (isSalesUser() && resource.data.salesRepCode == buyerDoc().salesRepCode)
+      );
+      allow list: if isVerifiedMasterAdmin() || (
+        isSalesUser() && resource.data.salesRepCode == buyerDoc().salesRepCode
+      );
       allow create: if isSignedIn()
         && request.auth.uid == userId
         && isPendingSignup(request.resource.data);
@@ -287,10 +317,12 @@ service cloud.firestore {
 
     match /orders/{orderId} {
       allow get: if isSignedIn() && (
-        resource.data.userId == request.auth.uid || isVerifiedMasterAdmin()
+        resource.data.userId == request.auth.uid || isVerifiedMasterAdmin() ||
+        (isSalesUser() && resource.data.salesRepCode == buyerDoc().salesRepCode)
       );
       allow list: if isSignedIn() && (
-        isVerifiedMasterAdmin() || resource.data.userId == request.auth.uid
+        isVerifiedMasterAdmin() || resource.data.userId == request.auth.uid ||
+        (isSalesUser() && resource.data.salesRepCode == buyerDoc().salesRepCode)
       );
       allow create: if isSignedIn()
         && isValidId(orderId)
@@ -312,10 +344,12 @@ service cloud.firestore {
 
       match /items/{lineId} {
         allow get: if isSignedIn() && (
-          resource.data.userId == request.auth.uid || isVerifiedMasterAdmin()
+          resource.data.userId == request.auth.uid || isVerifiedMasterAdmin() ||
+          (isSalesUser() && get(/databases/$(database)/documents/orders/$(orderId)).data.salesRepCode == buyerDoc().salesRepCode)
         );
         allow list: if isVerifiedMasterAdmin()
-          || (isSignedIn() && resource.data.userId == request.auth.uid);
+          || (isSignedIn() && resource.data.userId == request.auth.uid)
+          || (isSalesUser() && get(/databases/$(database)/documents/orders/$(orderId)).data.salesRepCode == buyerDoc().salesRepCode);
         allow create: if isSignedIn()
           && isValidId(orderId)
           && isValidId(lineId)
@@ -367,6 +401,25 @@ service cloud.firestore {
     }
 
     // Retained collection. A document here does not grant catalog or order writes.
+    function salesRepShape(id, data) {
+      return data.keys().hasOnly(['code', 'name', 'waNumber', 'active'])
+        && data.code == id
+        && isSalesCode(data.code)
+        && data.name is string
+        && data.name.size() > 0
+        && data.name.size() <= 80
+        && data.waNumber is string
+        && data.waNumber.matches('^(|[0-9]{8,20})$')
+        && data.active is bool;
+    }
+
+    match /salesReps/{code} {
+      allow get: if isVerifiedMasterAdmin() || (isSignedIn() && resource.data.active == true);
+      allow list: if isVerifiedMasterAdmin();
+      allow create, update: if isVerifiedMasterAdmin() && salesRepShape(code, request.resource.data);
+      allow delete: if isVerifiedMasterAdmin();
+    }
+
     match /loyaltySettings/{docId} {
       allow read: if isSignedIn() && isApprovedBuyer();
       allow write: if isVerifiedMasterAdmin() && docId == 'config';

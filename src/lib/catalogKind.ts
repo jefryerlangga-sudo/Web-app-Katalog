@@ -29,13 +29,14 @@ export const productGridClass = 'grid grid-cols-2 gap-2 lg:grid-cols-4 lg:gap-3 
 
 export function catalogModeFromPath(path: string): CatalogMode {
   const clean = path.replace(/\/+$/, '') || '/';
-  return clean === '/baterai' ? 'baterai' : 'aksesoris';
+  if (clean === '/baterai' || clean.endsWith('/baterai')) return 'baterai';
+  return 'aksesoris';
 }
 
 /** Signup links. Prices still follow the approved role, not this hint. */
 export function requestedTierFromPath(path: string): 'grosir' | 'end_user' | '' {
   const clean = path.replace(/\/+$/, '') || '/';
-  if (clean === '/grosir') return 'grosir';
-  if (clean === '/eceran') return 'end_user';
+  if (clean === '/grosir' || clean.endsWith('/grosir')) return 'grosir';
+  if (clean === '/eceran' || clean.endsWith('/eceran')) return 'end_user';
   return '';
 }

@@ -23,6 +23,7 @@ export const Header: React.FC = () => {
     viewMode,
     toggleViewMode,
     user,
+    userProfile,
     logout,
     isAdmin,
     setCurrentTab,
@@ -204,6 +205,9 @@ export const Header: React.FC = () => {
               )}
               {isAdmin && (
                 <AccountLink icon={<BarChart3 className="w-4 h-4" />} label="Laporan" onClick={() => setCurrentTab('laporan')} active={currentTab === 'laporan'} />
+              )}
+              {userProfile?.role === 'sales' && (
+                <AccountLink icon={<User className="w-4 h-4" />} label="Pelanggan saya" onClick={() => setCurrentTab('sales')} active={currentTab === 'sales'} />
               )}
               {isAdmin && (
                 <p className="px-2 pt-1 text-[11px] text-slate-500 flex items-center gap-1">

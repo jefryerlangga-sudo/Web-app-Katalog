@@ -16,6 +16,7 @@ import { AdminPage } from './pages/AdminPage';
 import { CartPage } from './pages/CartPage';
 import { BatteryPage } from './pages/BatteryPage';
 import { ExampleReportsPage, ReportsPage } from './pages/ReportsPage';
+import { SalesPage } from './pages/SalesPage';
 import { RefreshCw } from 'lucide-react';
 import { AccessGate } from './components/AccessGate';
 import { AnalyticsBinder } from './components/AnalyticsBinder';
@@ -53,6 +54,8 @@ const AppContent: React.FC = () => {
         return isAdmin ? <AdminPage /> : <HomePage />;
       case 'laporan':
         return isAdmin ? <ReportsPage /> : <HomePage />;
+      case 'sales':
+        return <SalesPage />;
       default:
         return <HomePage />;
     }

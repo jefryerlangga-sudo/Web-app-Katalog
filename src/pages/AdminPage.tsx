@@ -20,6 +20,7 @@ import { CUSTOMER_CATALOG_DELAY_NOTE, isStorefrontProduct, listStorefrontCategor
 import { AccountApprovals } from '../components/AccountApprovals';
 import { PromoAdmin } from './PromoAdmin';
 import { LoyaltyAdmin } from './LoyaltyPanels';
+import { SalesRepAdmin } from './SalesRepAdmin';
 import { isPromoSku, listPromoProducts } from '../lib/promo';
 import { PromoBadge } from '../components/PromoBadge';
 import { ProductImage } from '../components/ProductImage';
@@ -207,6 +208,7 @@ export const AdminPage: React.FC = () => {
         <span className="shrink-0 text-[11px] font-bold text-purple-200">Buka</span>
       </button>
       <AccountApprovals />
+      <SalesRepAdmin />
       <PromoAdmin />
       <LoyaltyAdmin />
       {/* Header and Add Action */}

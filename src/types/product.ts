@@ -1,7 +1,7 @@
 export type StockStatus = 'In Stock' | 'Low Stock' | 'Pre-Order' | 'Out of Stock';
 export type PositioningTier = 'Good' | 'Better' | 'Best';
 export type ViewMode = 'sales' | 'customer';
-export type UserRole = 'pending' | 'rejected' | 'grosir' | 'end_user' | 'customer';
+export type UserRole = 'pending' | 'rejected' | 'grosir' | 'end_user' | 'customer' | 'sales';
 export type OrderStatus = 'pending' | 'confirmed' | 'cancelled' | 'completed';
 
 export interface Product {
@@ -63,6 +63,8 @@ export interface UserProfile {
   phone?: string;
   /** Tier asked for via /grosir or /eceran. Prices still follow the approved role. */
   requestedRole?: 'grosir' | 'end_user' | '';
+  /** Set once at signup. Later share links do not replace it. Admin can reassign. */
+  salesRepCode?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -99,6 +101,8 @@ export interface Order {
   total: number;
   pointsDiscount?: number;
   pointsRedeemed?: number;
+  salesRepCode?: string;
+  salesRepName?: string;
   status: OrderStatus;
   note?: string;
   createdAt: string;
