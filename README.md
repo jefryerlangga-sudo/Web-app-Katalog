@@ -97,4 +97,15 @@ Firebase Console → Authentication → Settings → Authorized domains: tambahk
 
 File `firebase-applet-config.json` adalah konfigurasi client Firebase (bukan service account). Jangan meng-commit file service account.
 
+### Header keamanan dan host foto
+
+`vercel.json` mengirim Content-Security-Policy. `img-src` sengaja ketat: tidak ada `https:` tanpa host. Foto katalog di-hotlink, jadi host berikut harus tetap diizinkan. Menghapusnya membuat kartu menampilkan placeholder, bukan foto.
+
+- `'self'`, `data:`, `blob:` — placeholder, ikon kategori, dan logo baterai
+- `https://images.unsplash.com` — foto sampel
+- `https://firebasestorage.googleapis.com`, `https://storage.googleapis.com`, `https://*.googleusercontent.com`, `https://*.firebasestorage.app` — foto Auth dan Storage
+- `https://portaltech-katalog.vercel.app` — foto yang di-host di situs ini
+- `https://*.ibyteimg.com` — CDN TikTok Shop (`p16-oec-sg.ibyteimg.com` dan host sejenis)
+- `https://*.tokopedia.net`, `https://*.tokopedia-static.net` — foto Tokopedia (`images.tokopedia.net`)
+
 Langkah Auth, rules, migrasi harga grosir, dan WhatsApp ada di [DEPLOY_NOTES.md](DEPLOY_NOTES.md). Merge Git **tidak** memasang rules dan **tidak** mengubah data Firestore yang sedang hidup.
