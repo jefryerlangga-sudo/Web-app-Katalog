@@ -11,6 +11,8 @@ interface SignupBody {
   email?: string;
   requestedTier?: string;
   createdAt?: string;
+  salesRepCode?: string;
+  salesRepName?: string;
 }
 
 const DEFAULT_FROM = 'Partshop Katalog <onboarding@resend.dev>';
@@ -40,6 +42,8 @@ export async function POST(request: Request): Promise<Response> {
   const email = String(body.email || '').slice(0, 120);
   const tier = body.requestedTier === 'end_user' ? 'End User' : 'Grosir';
   const when = String(body.createdAt || new Date().toISOString());
+  const salesCode = String(body.salesRepCode || 'jefry').slice(0, 32);
+  const salesName = String(body.salesRepName || salesCode).slice(0, 80);
   const from = process.env.RESEND_FROM || DEFAULT_FROM;
   const link = 'https://portaltech-katalog.vercel.app/';
 
@@ -54,7 +58,7 @@ export async function POST(request: Request): Promise<Response> {
         from,
         to: [to],
         subject: `Akun baru menunggu: ${name}`,
-        text: `Ada pendaftaran baru di Partshop.Katalog.\n\nNama: ${name}\nEmail: ${email}\nWaktu: ${when}\nTier diminta: ${tier}\n\nSetujui di halaman admin: ${link}`,
+        text: `Ada pendaftaran baru di Partshop.Katalog.\n\nNama: ${name}\nEmail: ${email}\nWaktu: ${when}\nTier diminta: ${tier}\nSales: ${salesName} (${salesCode})\n\nSetujui di halaman admin: ${link}`,
       }),
     });
     if (!response.ok) {

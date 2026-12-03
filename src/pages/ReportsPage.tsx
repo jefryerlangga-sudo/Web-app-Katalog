@@ -95,6 +95,7 @@ function ReportsWorkspace({
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
   const [section, setSection] = useState<Section>('visits');
+  const [salesFilter, setSalesFilter] = useState('all');
   const [example, setExample] = useState(forceExample);
   const [customer, setCustomer] = useState('');
   const [status, setStatus] = useState<'all' | OrderStatus>('all');
@@ -167,8 +168,9 @@ function ReportsWorkspace({
       return { ...summarizePurchases(edited, fixture.roles, { status, customer }), example: true };
     }
     if (!orders) return null;
-    return summarizePurchases(orders, roles, { status, customer }, { truncated, scanned: orders.length });
-  }, [example, orders, roles, status, customer, range, truncated, exampleStatus]);
+    const scoped = salesFilter === 'all' ? orders : orders.filter((order) => (order.salesRepCode || 'jefry') === salesFilter);
+    return summarizePurchases(scoped, roles, { status, customer }, { truncated, scanned: orders.length });
+  }, [example, orders, roles, status, customer, range, truncated, exampleStatus, salesFilter]);
 
   const changeStatus = async (id: string, next: OrderStatus) => {
     if (example) {
@@ -286,6 +288,24 @@ function ReportsWorkspace({
           {formatDayLabel(range.start)} – {formatDayLabel(range.end)}
           {range.capped ? ' · rentang dipotong ke 62 hari' : ''}
         </p>
+
+        <label className="block text-[11px] text-slate-300">Sales
+          <select value={salesFilter} onChange={(event) => setSalesFilter(event.target.value)} className="mt-1 w-full bg-slate-900 border border-slate-700 rounded-xl px-2 py-2 text-xs text-white">
+            <option value="all">Semua sales</option>
+            {Array.from(new Set((orders || []).map((order) => order.salesRepCode || 'jefry'))).map((code) => (
+              <option key={code} value={code}>{code}</option>
+            ))}
+          </select>
+        </label>
+        {orders && (
+          <p className="text-[11px] text-slate-400">
+            {Object.entries(orders.reduce<Record<string, number>>((counts, order) => {
+              const code = order.salesRepCode || 'jefry';
+              counts[code] = (counts[code] || 0) + 1;
+              return counts;
+            }, {})).map(([code, count]) => `${code}: ${count}`).join(' · ') || 'Belum ada pesanan'}
+          </p>
+        )}
 
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-1.5">
           {SECTIONS.map((item) => (

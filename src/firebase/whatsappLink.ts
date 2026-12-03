@@ -12,6 +12,7 @@ export function formatWhatsAppLink(number: string, order: Order): string | null 
     `Nama: ${order.customerName}`,
     `Email: ${order.customerEmail}`,
     `HP: ${order.customerPhone}`,
+    order.salesRepName ? `Sales: ${order.salesRepName}` : '',
     '',
     'Item:',
     ...order.items.map(
@@ -26,6 +27,6 @@ export function formatWhatsAppLink(number: string, order: Order): string | null 
   return `https://wa.me/${digits}?text=${encodeURIComponent(lines.join('\n'))}`;
 }
 
-export function buildWhatsAppOrderLink(order: Order): string | null {
-  return formatWhatsAppLink(configuredWhatsAppNumber(), order);
+export function buildWhatsAppOrderLink(order: Order, waNumber?: string): string | null {
+  return formatWhatsAppLink(waNumber || configuredWhatsAppNumber(), order);
 }

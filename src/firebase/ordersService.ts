@@ -22,6 +22,8 @@ export async function createOrder(input: {
   cart: CartItem[];
   catalog: Product[];
   note?: string;
+  salesRepCode?: string;
+  salesRepName?: string;
   loyalty?: {
     pointsRedeemed: number;
     pointValue: number;
@@ -56,6 +58,8 @@ export async function createOrder(input: {
     subtotal,
     total: subtotal - pointsDiscount,
     ...(pointsDiscount > 0 ? { pointsDiscount, pointsRedeemed: redeemed } : {}),
+    salesRepCode: input.salesRepCode || 'jefry',
+    ...(input.salesRepName ? { salesRepName: input.salesRepName.slice(0, 80) } : {}),
     status: 'pending' as const,
     note: normalizeNote(input.note),
     createdAt: now,
@@ -152,6 +156,17 @@ export async function listOrdersBetween(
     const orders = snap.docs.map((entry) => orderFromDoc(entry.id, entry.data() as Omit<Order, 'id'>));
     const page = orders.length > 200 ? orders.slice(0, 200) : orders;
     return { orders: await Promise.all(page.map((order) => withOrderLines(order, 'admin'))), truncated: orders.length > 200 };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, COLLECTION);
+  }
+}
+
+export async function listOrdersForSales(code: string): Promise<Order[]> {
+  try {
+    const rows = query(collection(db, COLLECTION), where('salesRepCode', '==', code), limit(100));
+    const snap = await getDocs(rows);
+    const orders = snap.docs.map((entry) => orderFromDoc(entry.id, entry.data() as Omit<Order, 'id'>));
+    return Promise.all(orders.map((order) => withOrderLines(order, 'admin')));
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, COLLECTION);
   }

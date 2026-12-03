@@ -50,6 +50,8 @@ test('signup mail uses the Resend test sender unless RESEND_FROM is set', async 
         name: 'Toko Baru',
         email: 'toko@example.com',
         requestedTier: 'end_user',
+        salesRepCode: 'ketut',
+        salesRepName: 'Ketut Wilase',
       })));
       assert.equal(response.status, 204);
     });
@@ -61,6 +63,7 @@ test('signup mail uses the Resend test sender unless RESEND_FROM is set', async 
     globalThis.fetch = original;
   }
   assert.equal(bodies[0]?.from, DEFAULT_FROM);
+  assert.match(String(bodies[0]?.text), /Sales: Ketut Wilase \(ketut\)/);
   assert.equal(bodies[1]?.from, 'Shop <shop@example.com>');
   assert.equal(JSON.stringify(bodies).includes('re_test_secret'), false);
 });

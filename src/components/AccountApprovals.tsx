@@ -4,10 +4,10 @@ import { accountRoleLabel, type AssignableAccountRole } from '../config/accountR
 import { useCatalog } from '../context/CatalogContext';
 import type { UserProfile } from '../types/product';
 
-const ROLE_ORDER = ['pending', 'rejected', 'grosir', 'customer', 'end_user'];
+const ROLE_ORDER = ['pending', 'rejected', 'grosir', 'customer', 'end_user', 'sales'];
 
 export const AccountApprovals: React.FC = () => {
-  const { accountDirectory, pendingCount, setAccountRole } = useCatalog();
+  const { accountDirectory, pendingCount, setAccountRole, setSalesLink } = useCatalog();
   const [busyUid, setBusyUid] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -62,9 +62,21 @@ export const AccountApprovals: React.FC = () => {
                 <p className="text-[10px] font-bold uppercase tracking-wide text-amber-200 mt-1">
                   {accountRoleLabel(person.role)}
                   {person.requestedRole ? ` · minta ${person.requestedRole === 'end_user' ? 'End User' : 'Grosir'}` : ''}
+                  {person.salesRepCode ? ` · sales ${person.salesRepCode}` : ' · sales jefry'}
                 </p>
               </div>
               <RoleActions person={person} busy={busyUid === person.uid} onAssign={assign} />
+              <SalesLink person={person} busy={busyUid === person.uid} onSave={async (code, asSales) => {
+                setBusyUid(person.uid);
+                setError(null);
+                try {
+                  await setSalesLink(person.uid, code, asSales ? 'sales' : undefined);
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : 'Gagal menautkan sales');
+                } finally {
+                  setBusyUid(null);
+                }
+              }} />
             </li>
           ))}
         </ul>
@@ -72,6 +84,29 @@ export const AccountApprovals: React.FC = () => {
     </section>
   );
 };
+
+function SalesLink({
+  person,
+  busy,
+  onSave,
+}: {
+  person: UserProfile;
+  busy: boolean;
+  onSave: (code: string, asSales: boolean) => void;
+}) {
+  const [code, setCode] = useState(person.salesRepCode || 'ketut');
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      <input value={code} onChange={(event) => setCode(event.target.value.toLowerCase())} className="flex-1 min-w-20 bg-slate-950 border border-slate-700 rounded-xl px-2 py-1.5 text-[11px] text-white" aria-label="Kode sales" />
+      <button type="button" disabled={busy} onClick={() => onSave(code, false)} className="px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-slate-700 text-white disabled:opacity-50">
+        Pindahkan pelanggan
+      </button>
+      <button type="button" disabled={busy} onClick={() => onSave(code, true)} className="px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-sky-600 text-white disabled:opacity-50">
+        Jadikan akun sales
+      </button>
+    </div>
+  );
+}
 
 function RoleActions({
   person,

@@ -38,6 +38,7 @@ test('only approved roles and the verified owner receive a price tier', () => {
   assert.equal(tierForAccount({ role: 'grosir', email: 'a@b.c', emailVerified: true }), 'grosir');
   assert.equal(tierForAccount({ role: 'customer', email: 'a@b.c', emailVerified: true }), 'grosir');
   assert.equal(tierForAccount({ role: 'end_user', email: 'a@b.c', emailVerified: true }), 'end_user');
+  assert.equal(tierForAccount({ role: 'sales', email: 'a@b.c', emailVerified: true }), 'grosir');
   assert.equal(
     tierForAccount({
       role: 'pending',
