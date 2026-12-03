@@ -1,10 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Flame,
   Trophy,
   ArrowRight,
   Sparkles,
-  Smartphone,
   Briefcase,
   ChevronRight,
   Tag,
@@ -17,6 +16,9 @@ import { ProductCard } from '../components/ProductCard';
 import { LoadMoreList } from '../components/LoadMoreList';
 import { DesktopSplit } from '../components/DesktopSplit';
 import { productGridClass } from '../lib/catalogKind';
+import { categoryIcon } from '../lib/categoryIcons';
+import { topDemand } from '../firebase/demandStats';
+import type { Product } from '../types/product';
 
 export const HomePage: React.FC = () => {
   const {
@@ -109,9 +111,10 @@ export const HomePage: React.FC = () => {
               key={name}
               type="button"
               onClick={() => handleCategoryClick(name)}
-              className="w-full text-left px-2 py-1.5 rounded-lg text-sm text-slate-700 hover:bg-slate-100"
+              className="w-full text-left px-2 py-1.5 rounded-lg text-sm text-slate-700 hover:bg-slate-100 flex items-center gap-2"
             >
-              {name}
+              <img src={categoryIcon(name)} alt="" className="w-7 h-7 rounded-full object-cover border border-slate-200" />
+              <span className="truncate">{name}</span>
             </button>
           ))}
         </div>
@@ -126,9 +129,7 @@ export const HomePage: React.FC = () => {
             onClick={() => handleCategoryClick(name)}
             className="shrink-0 w-16 text-center"
           >
-            <span className="mx-auto w-12 h-12 rounded-full bg-white border border-slate-200 shadow-sm flex items-center justify-center text-[#0B1B3A]">
-              <Smartphone className="w-5 h-5" />
-            </span>
+            <img src={categoryIcon(name)} alt="" className="mx-auto w-12 h-12 rounded-full object-cover border border-slate-200 shadow-sm bg-white" />
             <span className="mt-1 block text-[10px] leading-tight text-slate-700 line-clamp-2">{name.split(' ')[0]}</span>
           </button>
         ))}
@@ -145,9 +146,10 @@ export const HomePage: React.FC = () => {
           {user?.displayName ? `Halo, ${user.displayName.split(' ')[0]}` : 'Aksesoris HP pilihan'}
         </p>
         <p className="text-xs text-blue-100 mt-1">
-          {promo?.active ? `${promoListings.length} SKU promo` : `${activeProducts.length} SKU siap dipesan`}
+          {promo?.announcement || (promo?.active ? `${promoListings.length} SKU promo` : `${activeProducts.length} SKU siap dipesan`)}
         </p>
       </button>
+      <BestSellers products={activeProducts} />
 
       <div className="grid grid-cols-4 gap-2">
         {[
@@ -221,3 +223,25 @@ export const HomePage: React.FC = () => {
     </DesktopSplit>
   );
 };
+
+function BestSellers({ products }: { products: Product[] }) {
+  const [ranked, setRanked] = useState<string[]>([]);
+  useEffect(() => {
+    topDemand(8).then((rows) => setRanked(rows.map((row) => row.sku)));
+  }, []);
+  const fromOrders = ranked
+    .map((sku) => products.find((item) => item.sku === sku))
+    .filter((item): item is Product => Boolean(item));
+  const list = (fromOrders.length ? fromOrders : products.filter((item) => item.isBestSeller)).slice(0, 8);
+  if (!list.length) return null;
+  return (
+    <section className="space-y-2">
+      <h2 className="text-sm font-black text-slate-900">Paling laris</h2>
+      <div className={productGridClass}>
+        {list.map((product) => (
+          <ProductCard key={product.sku} product={product} variant="tile" />
+        ))}
+      </div>
+    </section>
+  );
+}

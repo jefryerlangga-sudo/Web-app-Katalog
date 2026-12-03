@@ -2,6 +2,7 @@ import { collection, doc, getDocs, limit, orderBy, query, setDoc, updateDoc, whe
 import { ORDER_ITEM_BATCH } from '../config/app';
 import { db, handleFirestoreError, OperationType } from './config';
 import { CartItem, Order, OrderItem, OrderStatus, Product } from '../types/product';
+import { lineStarDiscount } from '../lib/loyalty';
 import {
   normalizeCustomerEmail,
   normalizeCustomerName,
@@ -21,11 +22,29 @@ export async function createOrder(input: {
   cart: CartItem[];
   catalog: Product[];
   note?: string;
+  loyalty?: {
+    pointsRedeemed: number;
+    pointValue: number;
+    ogTenths: number;
+    otherTenths: number;
+  };
 }): Promise<Order> {
   const priced = priceCart(input.cart, input.catalog);
   const now = new Date().toISOString();
   const id = `ORD-${Date.now()}-${Math.floor(Math.random() * 100000)}`;
-  const items = priced.items;
+  const ogTenths = input.loyalty?.ogTenths ?? 0;
+  const otherTenths = input.loyalty?.otherTenths ?? 0;
+  const items = priced.items.map((item) => {
+    const product = input.catalog.find((entry) => (entry.id || entry.sku) === item.productId);
+    if (!product || product.category !== 'Baterai') return item;
+    const discount = lineStarDiscount(product.brand, item.unitPrice * item.quantity, ogTenths, otherTenths);
+    if (!discount) return item;
+    return { ...item, lineDiscount: discount, lineTotal: item.unitPrice * item.quantity - discount };
+  });
+  const subtotal = items.reduce((sum, item) => sum + item.lineTotal, 0);
+  const redeemed = Math.max(0, Math.floor(input.loyalty?.pointsRedeemed || 0));
+  const pointValue = Math.max(0, Math.floor(input.loyalty?.pointValue || 0));
+  const pointsDiscount = redeemed > 0 && redeemed * pointValue <= subtotal ? redeemed * pointValue : 0;
   const header = {
     userId: input.userId,
     customerName: normalizeCustomerName(input.customerName),
@@ -34,8 +53,9 @@ export async function createOrder(input: {
     lineCount: items.length,
     productIds: items.map((item) => item.productId),
     itemCount: priced.itemCount,
-    subtotal: priced.subtotal,
-    total: priced.total,
+    subtotal,
+    total: subtotal - pointsDiscount,
+    ...(pointsDiscount > 0 ? { pointsDiscount, pointsRedeemed: redeemed } : {}),
     status: 'pending' as const,
     note: normalizeNote(input.note),
     createdAt: now,
@@ -67,6 +87,7 @@ function linePayload(userId: string, item: OrderItem) {
     unitPrice: item.unitPrice,
     quantity: item.quantity,
     lineTotal: item.lineTotal,
+    ...(item.lineDiscount ? { lineDiscount: item.lineDiscount } : {}),
   };
 }
 

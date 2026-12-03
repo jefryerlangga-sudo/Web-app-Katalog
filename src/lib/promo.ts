@@ -21,6 +21,9 @@ export interface StorePromo {
   brands: string[];
   terms: string[];
   items: StorePromoItem[];
+  announcement?: string;
+  startsAt?: string;
+  endsAt?: string;
 }
 
 export interface PromoListing {

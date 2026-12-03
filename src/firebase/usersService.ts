@@ -9,6 +9,27 @@ import { UserProfile, UserRole } from '../types/product';
 import { isMasterAdminUser } from '../config/app';
 
 const COLLECTION = 'users';
+const REQUEST_KEY = 'partshop-requested-tier';
+
+function requestedRoleFromSession(): 'grosir' | 'end_user' | '' {
+  if (typeof sessionStorage === 'undefined') return '';
+  const value = sessionStorage.getItem(REQUEST_KEY);
+  return value === 'grosir' || value === 'end_user' ? value : '';
+}
+
+function notifyNewAccount(profile: UserProfile, requestedTier: string): void {
+  const body = JSON.stringify({
+    name: profile.displayName,
+    email: profile.email,
+    requestedTier: requestedTier || 'grosir',
+    createdAt: profile.createdAt,
+  });
+  fetch('/api/notify-signup', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body,
+  }).catch(() => undefined);
+}
 
 function clip(value: string | null | undefined, max: number): string {
   return String(value || '').trim().slice(0, max);
@@ -61,11 +82,13 @@ export async function ensureUserProfile(user: User): Promise<UserProfile> {
         photoURL,
         role: storedRole(data.role),
         phone: typeof data.phone === 'string' ? data.phone : '',
+        requestedRole: data.requestedRole === 'grosir' || data.requestedRole === 'end_user' ? data.requestedRole : '',
         createdAt: typeof data.createdAt === 'string' ? data.createdAt : now,
         updatedAt: now,
       };
     }
 
+    const asked = requestedRoleFromSession();
     const created: UserProfile = {
       uid: user.uid,
       email,
@@ -73,10 +96,12 @@ export async function ensureUserProfile(user: User): Promise<UserProfile> {
       photoURL,
       role: 'pending',
       phone: '',
+      ...(asked ? { requestedRole: asked } : {}),
       createdAt: now,
       updatedAt: now,
     };
     await setDoc(ref, created);
+    notifyNewAccount(created, asked);
     return created;
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `${COLLECTION}/${user.uid}`);
@@ -121,6 +146,7 @@ export function subscribeToUsers(
           photoURL: typeof data.photoURL === 'string' ? data.photoURL : '',
           role: storedRole(data.role),
           phone: typeof data.phone === 'string' ? data.phone : '',
+          requestedRole: data.requestedRole === 'grosir' || data.requestedRole === 'end_user' ? data.requestedRole : undefined,
           createdAt: typeof data.createdAt === 'string' ? data.createdAt : '',
           updatedAt: typeof data.updatedAt === 'string' ? data.updatedAt : '',
         };

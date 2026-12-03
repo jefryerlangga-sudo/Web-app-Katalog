@@ -21,6 +21,7 @@ import { Product } from '../types/product';
 import { useCatalog } from '../context/CatalogContext';
 import { ProductImage } from './ProductImage';
 import { PromoBadge } from './PromoBadge';
+import { QtySheet } from './QtySheet';
 
 interface ProductDetailModalProps {
   product: Product;
@@ -40,9 +41,11 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
     setCurrentTab,
     addToCart,
     promo,
+    activeProducts,
   } = useCatalog();
 
   const [orderQty, setOrderQty] = useState<number>(10);
+  const [qtyOpen, setQtyOpen] = useState(false);
   const [copiedScript, setCopiedScript] = useState<boolean>(false);
 
   const inCompare = isInCompare(product.id || product.sku);
@@ -374,11 +377,7 @@ ${
         {/* Modal Sticky Bottom Action Bar */}
         <div className="p-3 bg-slate-900 border-t border-slate-800 flex items-center gap-2">
           <button
-            onClick={() => {
-              addToCart(product, 1);
-              onClose();
-              setCurrentTab('cart');
-            }}
+            onClick={() => setQtyOpen(true)}
             disabled={product.isActive === false}
             className="flex-1 py-3 px-4 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-all active:scale-95 shadow-md bg-emerald-600 hover:bg-emerald-500 text-white disabled:opacity-50"
           >
@@ -426,6 +425,18 @@ ${
           )}
         </div>
       </div>
+      {qtyOpen && (
+        <QtySheet
+          product={product}
+          suggestions={activeProducts.filter((item) => item.isBestSeller && item.sku !== product.sku).slice(0, 3)}
+          onClose={() => setQtyOpen(false)}
+          onConfirm={(quantity) => {
+            addToCart(product, quantity);
+            onClose();
+            setCurrentTab('cart');
+          }}
+        />
+      )}
     </div>
   );
 };

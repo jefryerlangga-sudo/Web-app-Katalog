@@ -37,16 +37,16 @@ export const BatteryPage: React.FC = () => {
         <div className="space-y-4">
           <div className="space-y-1">
             <p className="text-[11px] font-black uppercase tracking-wide text-slate-400 px-2">Merek baterai</p>
-            {['Semua', ...BATTERY_MAKES].map((item) => (
+            <button type="button" onClick={() => setMake('Semua')} className={`w-full text-left px-2 py-1.5 rounded-lg text-sm font-semibold ${make === 'Semua' ? 'bg-[#047857] text-white' : 'text-slate-700 hover:bg-slate-100'}`}>Semua merek</button>
+            {BATTERY_MAKES.map((item) => (
               <button
                 key={item}
                 type="button"
                 onClick={() => setMake(item)}
-                className={`w-full text-left px-2 py-1.5 rounded-lg text-sm font-semibold ${
-                  make === item ? 'bg-[#047857] text-white' : 'text-slate-700 hover:bg-slate-100'
-                }`}
+                aria-label={item}
+                className={`w-full h-11 px-2 rounded-lg bg-white flex items-center ${make === item ? 'ring-2 ring-emerald-600' : 'ring-1 ring-slate-200'}`}
               >
-                {item === 'Semua' ? 'Semua merek' : item}
+                <img src={`/baterai/logo-${item.toLowerCase()}.webp`} alt="" className="h-8 w-20 object-contain object-left" />
               </button>
             ))}
           </div>
@@ -78,16 +78,16 @@ export const BatteryPage: React.FC = () => {
       </div>
 
       <div className="flex gap-2 overflow-x-auto lg:hidden">
-        {['Semua', ...BATTERY_MAKES].map((item) => (
+        <button type="button" onClick={() => setMake('Semua')} className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-black ${make === 'Semua' ? 'bg-[#047857] text-white' : 'bg-white text-slate-700 border border-slate-200'}`}>Semua merek</button>
+        {BATTERY_MAKES.map((item) => (
           <button
             key={item}
             type="button"
             onClick={() => setMake(item)}
-            className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-black ${
-              make === item ? 'bg-[#047857] text-white' : 'bg-white text-slate-700 border border-slate-200'
-            }`}
+            aria-label={item}
+            className={`shrink-0 h-10 px-2 rounded-xl bg-white ${make === item ? 'ring-2 ring-emerald-600' : 'ring-1 ring-slate-200'}`}
           >
-            {item === 'Semua' ? 'Semua merek' : item}
+            <img src={`/baterai/logo-${item.toLowerCase()}.webp`} alt="" className="h-7 w-14 object-contain" />
           </button>
         ))}
       </div>

@@ -61,6 +61,8 @@ export interface UserProfile {
   photoURL?: string;
   role: UserRole;
   phone?: string;
+  /** Tier asked for via /grosir or /eceran. Prices still follow the approved role. */
+  requestedRole?: 'grosir' | 'end_user' | '';
   createdAt: string;
   updatedAt: string;
 }
@@ -82,6 +84,7 @@ export interface OrderItem {
   unitPrice: number;
   quantity: number;
   lineTotal: number;
+  lineDiscount?: number;
 }
 
 export interface Order {
@@ -94,6 +97,8 @@ export interface Order {
   itemCount: number;
   subtotal: number;
   total: number;
+  pointsDiscount?: number;
+  pointsRedeemed?: number;
   status: OrderStatus;
   note?: string;
   createdAt: string;

@@ -3,6 +3,8 @@ import { Check, MessageCircle, Minus, Plus, ShoppingCart, Trash2 } from 'lucide-
 import { useCatalog } from '../context/CatalogContext';
 import { ProductImage } from '../components/ProductImage';
 import { listMyOrders } from '../firebase/ordersService';
+import { readLoyaltySettings, readWallet } from '../firebase/loyaltyService';
+import { pointsDiscount } from '../lib/loyalty';
 import { Order } from '../types/product';
 
 function checkoutErrorMessage(err: unknown, names: string[]): string {
@@ -25,9 +27,14 @@ export const CartPage: React.FC = () => {
     checkout,
     user,
     userProfile,
+    priceTier,
     setShowAuthModal,
     usingPreviewCatalog,
   } = useCatalog();
+  const [points, setPoints] = useState(0);
+  const [redeemMin, setRedeemMin] = useState(10);
+  const [pointValue, setPointValue] = useState(1000);
+  const [redeem, setRedeem] = useState(0);
 
   const [phone, setPhone] = useState(userProfile?.phone || '');
   const [note, setNote] = useState('');
@@ -40,6 +47,15 @@ export const CartPage: React.FC = () => {
   useEffect(() => {
     if (userProfile?.phone) setPhone(userProfile.phone);
   }, [userProfile?.phone]);
+
+  useEffect(() => {
+    if (!user || priceTier !== 'grosir') return;
+    readLoyaltySettings().then((settings) => {
+      setRedeemMin(settings.redeemMin);
+      setPointValue(settings.pointValue);
+    });
+    readWallet(user.uid).then((wallet) => setPoints(wallet.points));
+  }, [user, priceTier]);
 
   useEffect(() => {
     if (!user) {
@@ -67,7 +83,7 @@ export const CartPage: React.FC = () => {
     setBusy(true);
     setError(null);
     try {
-      const result = await checkout({ customerPhone: phone, note, openWhatsApp });
+      const result = await checkout({ customerPhone: phone, note, openWhatsApp, pointsRedeemed: redeem });
       setSuccessId(result.order.id || null);
       setWhatsAppOpened(Boolean(result.whatsAppLink));
       setNote('');
@@ -188,6 +204,21 @@ export const CartPage: React.FC = () => {
               >
                 Masuk / Daftar untuk checkout
               </button>
+            )}
+
+            {priceTier === 'grosir' && points >= redeemMin && (
+              <label className="block space-y-1">
+                <span className="text-[10px] uppercase font-bold text-slate-400">Tukar poin ({points} tersedia, minimal {redeemMin})</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={points}
+                  value={redeem}
+                  onChange={(event) => setRedeem(Math.max(0, Math.min(points, Math.floor(Number(event.target.value) || 0))))}
+                  className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white"
+                />
+                <span className="text-[11px] text-emerald-300">Potongan Rp {pointsDiscount(redeem, { pointRupiah: 1, pointValue, redeemMin, expiryEnabled: false, expiryMonths: 12, starApplyNextMonth: true, tiers: [] }).toLocaleString('id-ID')}</span>
+              </label>
             )}
 
             <label className="block space-y-1">
