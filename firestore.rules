@@ -10,8 +10,9 @@ rules_version = '2';
 // analyticsDays/{YYYY-MM-DD} stores visit and click counters. Approved buyers may only
 // increment their own visitor slot and known counters by a small step. The master admin reads them.
 // Publish this file only after the app version that writes those documents is deployed.
-// End-user unit price = ceil(base * 13 / 1000) * 100, computed with integer division.
-// That is the same number as ceil(base * 130 / 10000) * 100 in src/config/pricing.ts.
+// End-user unit price = ((round(base) * 13 + 4999) / 5000) * 500, integer division.
+// That is grosir + 30% rounded UP to Rp500, the same number as endUserPrice in src/config/pricing.ts.
+// A stored double is rounded to the nearest rupiah first, matching Math.round on the client.
 // An order is a header plus one item document per product (orders/{id}/items/0..49).
 // Each item checks its own catalog price. Stock is not checked. At most 50 kinds.
 service cloud.firestore {
@@ -146,12 +147,22 @@ service cloud.firestore {
         isIsoLike(request.resource.data.updatedAt);
     }
 
-    // ceil(base * 13 / 1000) * 100, integer only.
-    // Same value as ceil(base * 130 / 10000) * 100 in src/config/pricing.ts.
-    // math.ceil() throws when the quotient is not already a whole number, which
-    // rejected end-user checkout for any selling price that is not a multiple of 1000.
+    // grosir + 30%, rounded UP to Rp500. Integer division only.
+    // Same value as endUserPrice() in src/config/pricing.ts.
+    // math.ceil() throws when the quotient is not a whole number, which rejected
+    // end-user checkout for battery prices that are not a multiple of 1000
+    // (for example Rp116.500). The client also rounded those prices to Rp100,
+    // so the two sides could disagree. Both sides now use this integer form.
+    function wholeRupiah(base) {
+      return base is int ? base : int(base + 0.5);
+    }
+
     function endUserUnitPrice(base) {
-      return (base * 13 + 999) / 1000 * 100;
+      return (wholeRupiah(base) * 13 + 4999) / 5000 * 500;
+    }
+
+    function wibYear() {
+      return (request.time + duration.value(7, 'h')).year();
     }
 
     function buyerDoc() {
@@ -238,12 +249,22 @@ service cloud.firestore {
       let pointValue = exists(configPath) ? get(configPath).data.pointValue : 1000;
       return off == 0 || (
         off is int && off > 0
+        && (buyerDoc().role == 'grosir' || buyerDoc().role == 'customer')
         && data.pointsRedeemed is int
         && data.pointsRedeemed >= minPoints
         && off == data.pointsRedeemed * pointValue
         && off <= data.subtotal
-        && data.pointsRedeemed <= get(/databases/$(database)/documents/loyaltyWallets/$(request.auth.uid)).data.points
+        && data.pointsRedeemed <= redeemablePoints(configPath)
       );
+    }
+
+    // A missing yearKey is the current year, so existing balances are not wiped on deploy.
+    // A stored year that is not this WIB year cannot be redeemed. Star is not read here.
+    function redeemablePoints(configPath) {
+      let wallet = get(/databases/$(database)/documents/loyaltyWallets/$(request.auth.uid)).data;
+      let annual = !exists(configPath) || get(configPath).data.get('annualReset', true) != false;
+      let current = !wallet.keys().hasAny(['yearKey']) || wallet.yearKey == wibYear();
+      return (annual && !current) ? 0 : wallet.points;
     }
 
     function itemDiscount(data) {
@@ -251,16 +272,23 @@ service cloud.firestore {
     }
 
     // Hard caps: OG 10% (100 tenths), HX and LF 5% (50 tenths). Wallet cannot raise them.
-    function starLineOk(product, price, qty, discount) {
+    // The wallet is read only when a discount is present, so an End User with no
+    // wallet can still check out, and a 5-line batch stays under 20 document reads.
+    function starCap(product) {
       let hard = product.brand == 'OG' ? 100 : 50;
       let wallet = get(/databases/$(database)/documents/loyaltyWallets/$(request.auth.uid)).data;
       let earned = product.brand == 'OG' ? wallet.starOgTenths : wallet.starOtherTenths;
-      let cap = earned < hard ? earned : hard;
+      let capped = earned < hard ? earned : hard;
+      return capped < 0 ? 0 : capped;
+    }
+
+    function starLineOk(product, price, qty, discount) {
       return discount == 0 || (
         discount is int
         && discount > 0
+        && (buyerDoc().role == 'grosir' || buyerDoc().role == 'customer')
         && product.category == 'Baterai'
-        && discount <= price * qty * cap / 1000
+        && discount <= price * qty * starCap(product) / 1000
       );
     }
 
@@ -385,6 +413,7 @@ service cloud.firestore {
         && data.pages.size() <= 80
         && data.pages.matches('^[a-z,]{0,80}$')
         && analyticsRoleOk(data.role)
+        && (!data.keys().hasAny(['salesRepCode']) || (isSalesCode(data.salesRepCode) && data.salesRepCode == profileSalesCode()))
         && data.keys().size() <= 12
         && afterEvents is list
         && beforeEvents is list
@@ -395,7 +424,9 @@ service cloud.firestore {
     }
 
     match /analyticsHits/{hitId} {
-      allow get, list: if isVerifiedMasterAdmin();
+      allow get, list: if isVerifiedMasterAdmin() || (
+        isSalesUser() && resource.data.salesRepCode == buyerDoc().salesRepCode
+      );
       allow create, update: if isSignedIn() && isApprovedBuyer() && analyticsHitOk(hitId);
       allow delete: if isVerifiedMasterAdmin();
     }
@@ -425,9 +456,43 @@ service cloud.firestore {
       allow write: if isVerifiedMasterAdmin() && docId == 'config';
     }
 
+    function isOwnerYearStamp(userId) {
+      let next = request.resource.data;
+      let prev = resource.data;
+      let year = wibYear();
+      let expired = prev.keys().hasAny(['yearKey']) && prev.yearKey != year;
+      return isSignedIn()
+        && request.auth.uid == userId
+        && next.yearKey == year
+        && next.points == (expired ? 0 : prev.points)
+        && next.remainder == (expired ? 0 : prev.remainder)
+        && next.diff(prev).affectedKeys().hasOnly(['points', 'remainder', 'yearKey']);
+    }
+
     match /loyaltyWallets/{userId} {
-      allow read: if isSignedIn() && (request.auth.uid == userId || isVerifiedMasterAdmin());
-      allow write: if isVerifiedMasterAdmin();
+      allow get: if isSignedIn() && (
+        request.auth.uid == userId || isVerifiedMasterAdmin() ||
+        (isSalesUser() && get(/databases/$(database)/documents/users/$(userId)).data.salesRepCode == buyerDoc().salesRepCode)
+      );
+      allow list: if isVerifiedMasterAdmin();
+      allow create, delete: if isVerifiedMasterAdmin();
+      allow update: if isVerifiedMasterAdmin() || isOwnerYearStamp(userId);
+    }
+
+    match /promoBanners/{docId} {
+      allow read: if isSignedIn() && isApprovedBuyer();
+      allow write: if isVerifiedMasterAdmin() && docId == 'live'
+        && request.resource.data.keys().hasOnly(['items'])
+        && request.resource.data.items is list
+        && request.resource.data.items.size() <= 12;
+    }
+
+    match /reportSettings/{docId} {
+      allow read: if isVerifiedMasterAdmin() || isSalesUser();
+      allow write: if isVerifiedMasterAdmin() && docId == 'config'
+        && request.resource.data.keys().hasOnly(['monthlyTarget'])
+        && request.resource.data.monthlyTarget is int
+        && request.resource.data.monthlyTarget >= 0;
     }
 
     match /promoSettings/{tier} {

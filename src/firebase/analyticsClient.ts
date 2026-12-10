@@ -32,6 +32,7 @@ async function commitBody(body: AnalyticsWriteBody): Promise<void> {
       role: body.role,
       seen: body.seen,
       pages: body.pages,
+      ...(body.salesRepCode ? { salesRepCode: body.salesRepCode } : {}),
       events: arrayUnion(...body.events),
     },
     { merge: true }

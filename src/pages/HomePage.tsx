@@ -17,6 +17,7 @@ import { LoadMoreList } from '../components/LoadMoreList';
 import { DesktopSplit } from '../components/DesktopSplit';
 import { productGridClass } from '../lib/catalogKind';
 import { categoryIcon } from '../lib/categoryIcons';
+import { BannerCarousel, usePromoBanners } from '../components/PromoBanners';
 import { topDemand } from '../firebase/demandStats';
 import type { Product } from '../types/product';
 
@@ -90,6 +91,7 @@ export const HomePage: React.FC = () => {
   };
 
   const categories = listStorefrontCategories(activeProducts.map((item) => item.category));
+  const banners = usePromoBanners();
 
   return (
     <DesktopSplit
@@ -134,6 +136,8 @@ export const HomePage: React.FC = () => {
           </button>
         ))}
       </div>
+
+      <BannerCarousel banners={banners} />
 
       <button
         type="button"

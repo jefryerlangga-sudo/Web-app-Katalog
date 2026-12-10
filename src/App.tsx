@@ -23,7 +23,7 @@ import { AnalyticsBinder } from './components/AnalyticsBinder';
 import { ScrollTopButton } from './components/ScrollTopButton';
 
 const AppContent: React.FC = () => {
-  const { currentTab, setCurrentTab, selectedProduct, setSelectedProduct, loading, error, isAdmin, usingPreviewCatalog, gate, catalogMode } = useCatalog();
+  const { currentTab, setCurrentTab, selectedProduct, setSelectedProduct, loading, error, isAdmin, usingPreviewCatalog, gate, catalogMode, userProfile } = useCatalog();
   const lightShell = !['admin', 'laporan', 'ai', 'compare'].includes(currentTab);
 
   if (gate !== 'ready') {
@@ -53,7 +53,7 @@ const AppContent: React.FC = () => {
       case 'admin':
         return isAdmin ? <AdminPage /> : <HomePage />;
       case 'laporan':
-        return isAdmin ? <ReportsPage /> : <HomePage />;
+        return isAdmin || userProfile?.role === 'sales' ? <ReportsPage /> : catalogMode === 'baterai' ? <BatteryPage /> : <HomePage />;
       case 'sales':
         return <SalesPage />;
       default:

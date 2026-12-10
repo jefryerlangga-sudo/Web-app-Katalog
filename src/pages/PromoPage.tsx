@@ -5,9 +5,11 @@ import { ProductCard } from '../components/ProductCard';
 import { LoadMoreList } from '../components/LoadMoreList';
 import { rupiah } from '../lib/money';
 import { listPromoProducts } from '../lib/promo';
+import { BannerStack, usePromoBanners } from '../components/PromoBanners';
 
 export const PromoPage: React.FC = () => {
   const { activeProducts, isAdmin, promo } = useCatalog();
+  const banners = usePromoBanners();
   const [brand, setBrand] = useState<string>('Semua');
 
   const listings = useMemo(() => listPromoProducts(activeProducts, promo), [activeProducts, promo]);
@@ -23,6 +25,7 @@ export const PromoPage: React.FC = () => {
 
   return (
     <div className="space-y-4 pb-20">
+      <BannerStack banners={banners} />
       <div className="p-4 rounded-3xl bg-gradient-to-br from-orange-950 via-slate-900 to-slate-900 border border-orange-500/40 shadow-xl text-white space-y-3">
         <div className="flex items-center gap-2">
           <div className="w-10 h-10 rounded-2xl bg-orange-500/20 text-orange-300 flex items-center justify-center border border-orange-500/30 flex-shrink-0">

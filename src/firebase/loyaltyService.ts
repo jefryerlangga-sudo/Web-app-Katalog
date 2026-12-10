@@ -1,4 +1,4 @@
-import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { doc, getDoc, setDoc, updateDoc } from 'firebase/firestore';
 import { db } from './config';
 import { bumpOrderDemand } from './demandStats';
 import { getUserProfile } from './usersService';
@@ -7,12 +7,17 @@ import {
   DEFAULT_LOYALTY_SETTINGS,
   LoyaltySettings,
   LoyaltyWallet,
+  applyYearReset,
   clampSettings,
   emptyWallet,
   jakartaMonth,
+  jakartaYear,
   pointsEarned,
+  presentWallet,
+  rollBatteryMonth,
   shiftMonth,
   starForSpend,
+  type LoyaltyLedgerEntry,
   type StarTierSetting,
 } from '../lib/loyalty';
 
@@ -33,6 +38,7 @@ export function parseSettings(data: Record<string, unknown> | undefined): Loyalt
     redeemMin: num(data.redeemMin, DEFAULT_LOYALTY_SETTINGS.redeemMin),
     expiryEnabled: Boolean(data.expiryEnabled),
     expiryMonths: num(data.expiryMonths, 12),
+    annualReset: data.annualReset !== false,
     starApplyNextMonth: data.starApplyNextMonth !== false,
     tiers: tiers.map((tier) => {
       const row = tier as Partial<StarTierSetting>;
@@ -46,9 +52,27 @@ export function parseSettings(data: Record<string, unknown> | undefined): Loyalt
   });
 }
 
+function parseLedger(value: unknown): LoyaltyLedgerEntry[] {
+  if (!Array.isArray(value)) return [];
+  return value.slice(-60).map((entry) => {
+    const row = entry as Partial<LoyaltyLedgerEntry>;
+    return {
+      orderId: String(row.orderId || ''),
+      at: String(row.at || ''),
+      earned: Math.max(0, Math.floor(num(row.earned))),
+      redeemed: Math.max(0, Math.floor(num(row.redeemed))),
+      remainder: Math.max(0, Math.floor(num(row.remainder))),
+      accessoryPaid: Math.max(0, Math.floor(num(row.accessoryPaid))),
+      batteryOg: Math.max(0, Math.floor(num(row.batteryOg))),
+      batteryOther: Math.max(0, Math.floor(num(row.batteryOther))),
+    };
+  });
+}
+
 export function parseWallet(data: Record<string, unknown> | undefined, month = jakartaMonth()): LoyaltyWallet {
   if (!data) return emptyWallet(month);
   const level = num(data.starLevel);
+  const yearKey = Math.floor(num(data.yearKey));
   return {
     points: Math.max(0, Math.floor(num(data.points))),
     remainder: Math.max(0, Math.floor(num(data.remainder))),
@@ -58,6 +82,10 @@ export function parseWallet(data: Record<string, unknown> | undefined, month = j
     starMonth: typeof data.starMonth === 'string' ? data.starMonth : '',
     monthKey: typeof data.monthKey === 'string' ? data.monthKey : month,
     monthBatterySpend: Math.max(0, Math.floor(num(data.monthBatterySpend))),
+    monthOgSpend: Math.max(0, Math.floor(num(data.monthOgSpend))),
+    monthOtherSpend: Math.max(0, Math.floor(num(data.monthOtherSpend))),
+    yearKey: yearKey > 0 ? yearKey : 0,
+    ledger: parseLedger(data.ledger),
   };
 }
 
@@ -74,11 +102,20 @@ export async function saveLoyaltySettings(settings: LoyaltySettings): Promise<vo
   await setDoc(doc(db, SETTINGS, 'config'), clampSettings(settings));
 }
 
-export async function readWallet(uid: string): Promise<LoyaltyWallet> {
-  const month = jakartaMonth();
+export async function readWallet(uid: string, now = new Date()): Promise<LoyaltyWallet> {
+  const month = jakartaMonth(now);
   try {
-    const snap = await getDoc(doc(db, WALLETS, uid));
-    return parseWallet(snap.exists() ? (snap.data() as Record<string, unknown>) : undefined, month);
+    const [snap, settings] = await Promise.all([getDoc(doc(db, WALLETS, uid)), readLoyaltySettings()]);
+    const stored = parseWallet(snap.exists() ? (snap.data() as Record<string, unknown>) : undefined, month);
+    const applied = applyYearReset(stored, now, settings.annualReset);
+    if (snap.exists() && applied.changed) {
+      await updateDoc(doc(db, WALLETS, uid), {
+        points: applied.wallet.points,
+        remainder: applied.wallet.remainder,
+        yearKey: applied.wallet.yearKey,
+      }).catch(() => undefined);
+    }
+    return presentWallet(applied.wallet, settings.annualReset, now);
   } catch {
     return emptyWallet(month);
   }
@@ -95,15 +132,31 @@ export function creditPaidOrder(
   accessoryPaid: number,
   batteryPaid: number,
   pointsRedeemed: number,
-  now = new Date()
+  now = new Date(),
+  split?: { og?: number; other?: number; orderId?: string }
 ): LoyaltyWallet {
-  const month = jakartaMonth(now);
-  const current = wallet.monthKey === month ? wallet : { ...wallet, monthKey: month, monthBatterySpend: 0 };
+  const reset = applyYearReset(wallet, now, settings.annualReset).wallet;
+  const current = rollBatteryMonth(reset, now);
   const earned = pointsEarned(accessoryPaid, current.remainder, settings);
-  const spend = current.monthBatterySpend + Math.max(0, Math.floor(batteryPaid));
+  const redeemed = Math.max(0, Math.floor(pointsRedeemed));
+  const og = Math.max(0, Math.floor(split?.og ?? 0));
+  const other = Math.max(0, Math.floor(split?.other ?? Math.max(0, Math.floor(batteryPaid) - og)));
+  const battery = og + other;
+  const spend = current.monthBatterySpend + battery;
   const star = starForSpend(spend, settings);
+  const month = jakartaMonth(now);
   const applyMonth = settings.starApplyNextMonth ? shiftMonth(month, 1) : month;
-  const points = Math.max(0, current.points - Math.max(0, Math.floor(pointsRedeemed))) + earned.points;
+  const points = Math.max(0, current.points - redeemed) + earned.points;
+  const entry: LoyaltyLedgerEntry = {
+    orderId: String(split?.orderId || ''),
+    at: now.toISOString(),
+    earned: earned.points,
+    redeemed,
+    remainder: earned.remainder,
+    accessoryPaid: Math.max(0, Math.floor(accessoryPaid)),
+    batteryOg: og,
+    batteryOther: other,
+  };
   return {
     points,
     remainder: earned.remainder,
@@ -113,6 +166,10 @@ export function creditPaidOrder(
     starMonth: applyMonth,
     monthKey: month,
     monthBatterySpend: spend,
+    monthOgSpend: current.monthOgSpend + og,
+    monthOtherSpend: current.monthOtherSpend + other,
+    yearKey: current.yearKey || jakartaYear(now),
+    ledger: [...current.ledger, entry].slice(-60),
   };
 }
 
@@ -125,16 +182,27 @@ export async function creditOrderLoyalty(order: Order, catalog: Product[]): Prom
   const already = await getDoc(mark);
   if (already.exists()) return;
   const settings = await readLoyaltySettings();
-  const wallet = await readWallet(order.userId);
+  const snap = await getDoc(doc(db, WALLETS, order.userId));
+  const wallet = parseWallet(snap.exists() ? (snap.data() as Record<string, unknown>) : undefined);
   let accessory = 0;
-  let battery = 0;
+  let og = 0;
+  let other = 0;
   for (const line of order.items) {
     const product = catalog.find((entry) => (entry.id || entry.sku) === line.productId || entry.sku === line.sku);
     const gross = line.unitPrice * line.quantity;
-    if (product?.category === 'Baterai') battery += gross;
-    else accessory += gross;
+    if (product?.category === 'Baterai') {
+      if (product.brand === 'OG') og += gross;
+      else other += gross;
+    } else accessory += gross;
   }
-  await saveWallet(order.userId, creditPaidOrder(wallet, settings, accessory, battery, order.pointsRedeemed || 0));
+  await saveWallet(
+    order.userId,
+    creditPaidOrder(wallet, settings, accessory, og + other, order.pointsRedeemed || 0, new Date(), {
+      og,
+      other,
+      orderId: order.id,
+    })
+  );
   await setDoc(mark, { orderId: order.id, at: new Date().toISOString() });
   for (const line of order.items) await bumpOrderDemand(line.sku);
 }

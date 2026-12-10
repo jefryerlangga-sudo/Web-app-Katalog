@@ -13,10 +13,24 @@ export interface LoyaltySettings {
   pointRupiah: number;
   pointValue: number;
   redeemMin: number;
+  /** Kept so older documents still parse. The live switch is annualReset. */
   expiryEnabled: boolean;
   expiryMonths: number;
+  /** Points and the carried remainder reset on 1 January WIB. Star is not reset. */
+  annualReset: boolean;
   starApplyNextMonth: boolean;
   tiers: StarTierSetting[];
+}
+
+export interface LoyaltyLedgerEntry {
+  orderId: string;
+  at: string;
+  earned: number;
+  redeemed: number;
+  remainder: number;
+  accessoryPaid: number;
+  batteryOg: number;
+  batteryOther: number;
 }
 
 export interface LoyaltyWallet {
@@ -29,6 +43,11 @@ export interface LoyaltyWallet {
   starMonth: string;
   monthKey: string;
   monthBatterySpend: number;
+  monthOgSpend: number;
+  monthOtherSpend: number;
+  /** 0 means the document has no yearKey yet. Treat that as the current year. */
+  yearKey: number;
+  ledger: LoyaltyLedgerEntry[];
 }
 
 export const DEFAULT_LOYALTY_SETTINGS: LoyaltySettings = {
@@ -37,6 +56,7 @@ export const DEFAULT_LOYALTY_SETTINGS: LoyaltySettings = {
   redeemMin: 10,
   expiryEnabled: false,
   expiryMonths: 12,
+  annualReset: true,
   starApplyNextMonth: true,
   tiers: [
     { level: 1, minSpend: 1_000_000, ogTenths: 30, otherTenths: 20 },
@@ -55,6 +75,10 @@ export function emptyWallet(monthKey = ''): LoyaltyWallet {
     starMonth: '',
     monthKey,
     monthBatterySpend: 0,
+    monthOgSpend: 0,
+    monthOtherSpend: 0,
+    yearKey: 0,
+    ledger: [],
   };
 }
 
@@ -81,15 +105,73 @@ export function clampSettings(input: LoyaltySettings): LoyaltySettings {
     redeemMin: Math.max(0, Math.floor(input.redeemMin ?? DEFAULT_LOYALTY_SETTINGS.redeemMin)),
     expiryEnabled: Boolean(input.expiryEnabled),
     expiryMonths: Math.max(1, Math.floor(input.expiryMonths || 12)),
+    annualReset: input.annualReset !== false,
     starApplyNextMonth: input.starApplyNextMonth !== false,
     tiers,
   };
 }
 
+const WIB_OFFSET_MS = 7 * 60 * 60 * 1000;
+
+function wibDate(date = new Date()): Date {
+  return new Date(date.getTime() + WIB_OFFSET_MS);
+}
+
+export function jakartaYear(date = new Date()): number {
+  return wibDate(date).getUTCFullYear();
+}
+
 export function jakartaMonth(date = new Date()): string {
-  const shifted = new Date(date.getTime() + 7 * 60 * 60 * 1000);
+  const shifted = wibDate(date);
   const month = String(shifted.getUTCMonth() + 1).padStart(2, '0');
   return `${shifted.getUTCFullYear()}-${month}`;
+}
+
+/** Approved grosir only. Sales and End User accounts do not earn or redeem. */
+export function earnsLoyalty(role: string | null | undefined): boolean {
+  return role === 'grosir' || role === 'customer';
+}
+
+export interface YearResetResult {
+  wallet: LoyaltyWallet;
+  changed: boolean;
+  wiped: boolean;
+}
+
+/**
+ * Missing yearKey (0) is the current year: stamp it and keep the balance.
+ * A stored year that is not the current WIB year clears points and remainder.
+ * Star fields are copied through unchanged.
+ */
+export function applyYearReset(wallet: LoyaltyWallet, now = new Date(), annualReset = true): YearResetResult {
+  const year = jakartaYear(now);
+  if (!wallet.yearKey) {
+    return { wallet: { ...wallet, yearKey: year }, changed: true, wiped: false };
+  }
+  if (!annualReset || wallet.yearKey === year) {
+    return { wallet, changed: false, wiped: false };
+  }
+  return {
+    wallet: { ...wallet, points: 0, remainder: 0, yearKey: year },
+    changed: true,
+    wiped: true,
+  };
+}
+
+export function rollBatteryMonth(wallet: LoyaltyWallet, now = new Date()): LoyaltyWallet {
+  const month = jakartaMonth(now);
+  if (wallet.monthKey === month) return wallet;
+  return {
+    ...wallet,
+    monthKey: month,
+    monthBatterySpend: 0,
+    monthOgSpend: 0,
+    monthOtherSpend: 0,
+  };
+}
+
+export function presentWallet(wallet: LoyaltyWallet, annualReset = true, now = new Date()): LoyaltyWallet {
+  return rollBatteryMonth(applyYearReset(wallet, now, annualReset).wallet, now);
 }
 
 export function shiftMonth(monthKey: string, delta: number): string {

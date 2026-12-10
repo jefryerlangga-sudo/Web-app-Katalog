@@ -373,7 +373,7 @@ test('grosir keeps the selling price and end user pays 30 percent rounded up', a
   assert.equal(endUser.status, 200);
   assert.equal(endBody.tier, 'end_user');
   assert.equal(endBody.products[0].suggestedRetailPrice, endUserPrice(10001));
-  assert.equal(endBody.products[0].suggestedRetailPrice, 13100);
+  assert.equal(endBody.products[0].suggestedRetailPrice, 13500);
   assert.equal(endBody.promo.items[0].promoPrice, endUserPrice(promoCampaign.items[0].promoPrice));
   assert.equal(endBody.promo.minPurchase, endUserPrice(promoCampaign.minPurchase));
   assert.equal(JSON.stringify(endBody).includes('wholesalePrice'), false);

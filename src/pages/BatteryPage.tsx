@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { BatteryFull } from 'lucide-react';
 import { BATTERY_MAKES, PHONE_BRANDS, productGridClass } from '../lib/catalogKind';
 import { useCatalog } from '../context/CatalogContext';
@@ -9,7 +9,13 @@ import { DesktopSplit } from '../components/DesktopSplit';
 export const BatteryPage: React.FC = () => {
   const { batteryProducts, filters } = useCatalog();
   const [phone, setPhone] = useState<string>('Semua');
-  const [make, setMake] = useState<string>('Semua');
+  const [make, setMake] = useState<string>(() =>
+    (BATTERY_MAKES as readonly string[]).includes(filters.brand) ? filters.brand : 'Semua'
+  );
+
+  useEffect(() => {
+    if ((BATTERY_MAKES as readonly string[]).includes(filters.brand)) setMake(filters.brand);
+  }, [filters.brand]);
   const query = filters.searchQuery.trim().toLowerCase();
 
   const shown = useMemo(() => {
@@ -74,7 +80,7 @@ export const BatteryPage: React.FC = () => {
           <BatteryFull className="w-3.5 h-3.5" /> Mode Baterai
         </p>
         <h1 className="text-lg font-black mt-0.5">Baterai HP OG, HX, dan LF</h1>
-        <p className="text-xs text-emerald-100 mt-1">{batteryProducts.length} SKU · harga grosir di katalog, End User +30%</p>
+        <p className="text-xs text-emerald-100 mt-1">{batteryProducts.length} SKU · harga grosir di katalog, End User +30% ke Rp500</p>
       </div>
 
       <div className="flex gap-2 overflow-x-auto lg:hidden">
