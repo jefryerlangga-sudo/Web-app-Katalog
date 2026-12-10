@@ -43,6 +43,44 @@ function apiServerPlugin() {
         })();
       });
 
+      server.middlewares.use('/api/banners', (req: any, res: any) => {
+        if (req.method !== 'POST') {
+          res.statusCode = 405;
+          res.end();
+          return;
+        }
+        const chunks: Buffer[] = [];
+        req.on('data', (chunk: Buffer) => {
+          chunks.push(chunk);
+        });
+        req.on('end', async () => {
+          try {
+            const { handleBannerRequest } = await server.ssrLoadModule('/src/server/bannerHandler.ts');
+            const authorization = req.headers?.authorization;
+            const response = await handleBannerRequest(
+              new Request('http://localhost/api/banners', {
+                method: 'POST',
+                headers: {
+                  authorization: Array.isArray(authorization) ? authorization[0] : authorization || '',
+                  'content-type': 'application/json',
+                },
+                body: Buffer.concat(chunks).toString('utf8'),
+              })
+            );
+            res.statusCode = response.status;
+            response.headers.forEach((value: string, key: string) => {
+              res.setHeader(key, value);
+            });
+            res.end(Buffer.from(await response.arrayBuffer()));
+          } catch (err: any) {
+            console.error('Error handling banners in dev middleware:', err);
+            res.statusCode = 502;
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({ error: 'Gambar promo gagal disimpan' }));
+          }
+        });
+      });
+
       server.middlewares.use('/api/ai-assistant', (req: any, res: any) => {
         if (req.method === 'POST') {
           let body = '';

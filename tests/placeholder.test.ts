@@ -59,6 +59,7 @@ test('CSP img-src keeps the catalog image hosts and no open https wildcard', () 
     'https://storage.googleapis.com',
     'https://*.googleusercontent.com',
     'https://portaltech-katalog.vercel.app',
+    'https://*.public.blob.vercel-storage.com',
     "'self'",
     'data:',
     'blob:',
@@ -66,6 +67,10 @@ test('CSP img-src keeps the catalog image hosts and no open https wildcard', () 
     assert.equal(imgSrc.includes(host), true, host);
   }
   assert.equal(/(^|\s)https:(\s|$)/.test(imgSrc), false);
+  const connectSrc = csp.value.split(';').map((part) => part.trim()).find((part) => part.startsWith('connect-src '));
+  assert.ok(connectSrc);
+  assert.equal(connectSrc.includes('https://vercel.com'), true);
+  assert.equal(connectSrc.includes('https://*.public.blob.vercel-storage.com'), true);
 
   const component = readFileSync(new URL('../src/components/ProductImage.tsx', import.meta.url), 'utf8');
   assert.match(component, /alt=""/);
