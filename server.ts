@@ -8,6 +8,7 @@ import {
   runtimeFromEnv,
   type AiRuntime,
 } from './src/server/aiHandler';
+import { handleBannerRequest } from './src/server/bannerHandler';
 import { handleCatalogRefresh, handleCatalogRequest, incomingCatalogRequest } from './src/server/catalogHandler';
 
 dotenv.config();
@@ -58,6 +59,29 @@ export function createApp(runtime: AiRuntime = runtimeFromEnv(), options: AppOpt
     } catch {
       console.error('catalog error');
       res.status(502).set('Cache-Control', 'no-store').json({ error: 'Katalog tidak dapat dimuat' });
+    }
+  });
+
+  app.post('/api/banners', async (req, res) => {
+    try {
+      const response = await handleBannerRequest(
+        new Request('http://localhost/api/banners', {
+          method: 'POST',
+          headers: {
+            authorization: req.header('authorization') || '',
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify(req.body ?? {}),
+        })
+      );
+      res.status(response.status);
+      response.headers.forEach((value, key) => {
+        res.setHeader(key, value);
+      });
+      res.send(await response.text());
+    } catch {
+      console.error('banner error');
+      res.status(502).json({ error: 'Gambar promo gagal disimpan' });
     }
   });
 

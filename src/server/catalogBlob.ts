@@ -1,7 +1,8 @@
 /**
  * Private Vercel Blob snapshot of the public catalog.
  * Reads and writes use BLOB_READ_WRITE_TOKEN from the connected store
- * `partshop-katalog-private`. No Firebase service account is involved.
+ * `partshop-katalog-private`. Promo images use a different public store
+ * (BLOB_BANNER_READ_WRITE_TOKEN) and must not be written here.
  * Relative imports need a .ts extension.
  */
 export const CATALOG_BLOB_PATH = 'catalog/products-v1.json';
