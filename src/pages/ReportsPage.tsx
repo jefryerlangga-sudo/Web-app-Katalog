@@ -2,10 +2,11 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, BarChart3, Download, MousePointerClick, ShoppingBag, Users } from 'lucide-react';
 import { accountRoleLabel } from '../config/accountRole';
 import { useCatalog } from '../context/CatalogContext';
-import { listOrdersBetween, updateOrderStatus } from '../firebase/ordersService';
+import { listOrdersBetween, listOrdersForSales, updateOrderStatus } from '../firebase/ordersService';
 import { creditOrderLoyalty } from '../firebase/loyaltyService';
 import { ReportCharts } from './ReportCharts';
 import { listAnalyticsDays } from '../firebase/reportsService';
+import { ReportIndicator } from '../components/ReportIndicator';
 import { rupiah } from '../lib/money';
 import {
   CLICK_KEYS,
@@ -67,11 +68,14 @@ function roleTone(role: string): string {
 }
 
 export const ReportsPage: React.FC = () => {
-  const { accountDirectory, setCurrentTab } = useCatalog();
+  const { accountDirectory, setCurrentTab, userProfile, isAdmin } = useCatalog();
+  const salesCode = !isAdmin && userProfile?.role === 'sales' ? userProfile.salesRepCode || '' : '';
   return (
     <ReportsWorkspace
       accountDirectory={accountDirectory}
-      onBack={() => setCurrentTab('admin')}
+      salesCode={salesCode}
+      canEditTarget={isAdmin}
+      onBack={() => setCurrentTab(isAdmin ? 'admin' : 'home')}
     />
   );
 };
@@ -85,10 +89,14 @@ function ReportsWorkspace({
   accountDirectory,
   onBack,
   forceExample = false,
+  salesCode = '',
+  canEditTarget = false,
 }: {
   accountDirectory: UserProfile[];
   onBack?: () => void;
   forceExample?: boolean;
+  salesCode?: string;
+  canEditTarget?: boolean;
 }) {
   const { products } = useCatalog();
   const [preset, setPreset] = useState<RangePreset>('7d');
@@ -120,9 +128,18 @@ function ReportsWorkspace({
     setLoading(true);
     setError(null);
     const bounds = jakartaDayBounds(range.start, range.end);
+    const ordersPromise = salesCode
+      ? listOrdersForSales(salesCode).then((orders) => {
+          const ranged = orders.filter((order) => {
+            const day = jakartaDate(new Date(order.createdAt));
+            return day >= range.start && day <= range.end;
+          });
+          return { orders: ranged, truncated: orders.length >= 100 };
+        })
+      : listOrdersBetween(bounds.startIso, bounds.endIso);
     Promise.all([
-      listAnalyticsDays(range.start, range.end),
-      listOrdersBetween(bounds.startIso, bounds.endIso),
+      listAnalyticsDays(range.start, range.end, salesCode || undefined).catch(() => []),
+      ordersPromise,
     ])
       .then(([days, purchase]) => {
         if (!active) return;
@@ -142,7 +159,7 @@ function ReportsWorkspace({
     return () => {
       active = false;
     };
-  }, [example, range.start, range.end]);
+  }, [example, range.start, range.end, salesCode]);
 
   const roles = useMemo(() => {
     const map = new Map<string, string>();
@@ -216,6 +233,14 @@ function ReportsWorkspace({
 
   return (
     <div className="space-y-4 pb-24" data-screen="laporan">
+      <ReportIndicator
+        example={example}
+        salesCode={salesCode}
+        range={range}
+        visits={visit?.totals.visits ?? null}
+        sales={purchases?.totals.activeValue ?? null}
+        canEditTarget={canEditTarget && !example}
+      />
       <section className="bg-slate-800/90 border border-slate-700/80 p-4 rounded-3xl shadow-lg space-y-3">
         <div className="flex items-start justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
@@ -289,6 +314,9 @@ function ReportsWorkspace({
           {range.capped ? ' · rentang dipotong ke 62 hari' : ''}
         </p>
 
+        {salesCode ? (
+          <p className="text-[11px] text-slate-300">Sales: {salesCode}. Angka di bawah hanya pelanggan Anda.</p>
+        ) : (
         <label className="block text-[11px] text-slate-300">Sales
           <select value={salesFilter} onChange={(event) => setSalesFilter(event.target.value)} className="mt-1 w-full bg-slate-900 border border-slate-700 rounded-xl px-2 py-2 text-xs text-white">
             <option value="all">Semua sales</option>
@@ -297,6 +325,7 @@ function ReportsWorkspace({
             ))}
           </select>
         </label>
+        )}
         {orders && (
           <p className="text-[11px] text-slate-400">
             {Object.entries(orders.reduce<Record<string, number>>((counts, order) => {

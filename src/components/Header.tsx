@@ -203,7 +203,7 @@ export const Header: React.FC = () => {
               {isAdmin && (
                 <AccountLink icon={<SlidersHorizontal className="w-4 h-4" />} label="Kelola Katalog" badge={pendingCount} onClick={() => setCurrentTab('admin')} active={currentTab === 'admin'} />
               )}
-              {isAdmin && (
+              {(isAdmin || userProfile?.role === 'sales') && (
                 <AccountLink icon={<BarChart3 className="w-4 h-4" />} label="Laporan" onClick={() => setCurrentTab('laporan')} active={currentTab === 'laporan'} />
               )}
               {userProfile?.role === 'sales' && (

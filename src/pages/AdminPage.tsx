@@ -20,6 +20,8 @@ import { CUSTOMER_CATALOG_DELAY_NOTE, isStorefrontProduct, listStorefrontCategor
 import { AccountApprovals } from '../components/AccountApprovals';
 import { PromoAdmin } from './PromoAdmin';
 import { LoyaltyAdmin } from './LoyaltyPanels';
+import { CustomerPointsPanel } from './CustomerPointsPanel';
+import { PromoBannerAdmin } from '../components/PromoBanners';
 import { SalesRepAdmin } from './SalesRepAdmin';
 import { isPromoSku, listPromoProducts } from '../lib/promo';
 import { PromoBadge } from '../components/PromoBadge';
@@ -40,6 +42,7 @@ export const AdminPage: React.FC = () => {
     setCurrentTab,
     promo,
     syncCatalog,
+    accountDirectory,
   } = useCatalog();
 
   const [editingProduct, setEditingProduct] = useState<Partial<Product> | null>(null);
@@ -211,6 +214,8 @@ export const AdminPage: React.FC = () => {
       <SalesRepAdmin />
       <PromoAdmin />
       <LoyaltyAdmin />
+      <PromoBannerAdmin />
+      <CustomerPointsPanel customers={accountDirectory} />
       {/* Header and Add Action */}
       <div className="bg-slate-800/90 border border-slate-700/80 p-4 rounded-3xl shadow-lg space-y-3">
         <div className="flex items-center justify-between">

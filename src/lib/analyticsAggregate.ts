@@ -105,6 +105,7 @@ export interface AnalyticsIdentity {
   email: string;
   name: string;
   role: string;
+  salesRepCode?: string;
 }
 
 export interface AnalyticsWriteBody {
@@ -116,6 +117,7 @@ export interface AnalyticsWriteBody {
   role: string;
   pages: string;
   events: string[];
+  salesRepCode?: string;
 }
 
 export interface DateRange {
@@ -361,6 +363,7 @@ export function buildHitWrites(
   const pages = [...pagesSeen].filter(isPageKey).join(',').slice(0, 80);
   const encoded = encodeAnalyticsEvents(events, options.seen.replace(/[^0-9]/g, '').slice(-12) || '0');
   const chunks = encoded.length ? chunkList(encoded, MAX_EVENTS_PER_WRITE) : [];
+  const salesRepCode = /^[a-z0-9_-]{1,32}$/.test(profile.salesRepCode || '') ? profile.salesRepCode : '';
   return chunks.map((batch) => ({
     date: options.date,
     uid: profile.uid,
@@ -370,6 +373,7 @@ export function buildHitWrites(
     role: profile.role === 'admin' ? 'admin' : clip(profile.role, 32),
     pages,
     events: batch,
+    ...(salesRepCode ? { salesRepCode } : {}),
   }));
 }
 

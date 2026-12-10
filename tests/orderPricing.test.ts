@@ -7,6 +7,7 @@ import {
   presentOrder,
   priceCart,
 } from '../src/firebase/orderPricing.ts';
+import { endUserPrice } from '../src/config/pricing.ts';
 import { Order, Product } from '../src/types/product.ts';
 
 function product(overrides: Partial<Product> = {}): Product {
@@ -58,6 +59,44 @@ test('checkout price comes from catalog retail, not the cart unit price', () => 
   assert.equal(priced.subtotal, 398000);
   assert.equal(priced.total, 398000);
   assert.equal(priced.itemCount, 2);
+});
+
+test('end user battery lines keep the Rp500 catalog price', () => {
+  const lines = [
+    { id: 'PS-BHX-0004', name: 'Baterai HX BL-51BX Infinix Hot 10/11/Note 8', base: 115000 },
+    { id: 'PS-BHX-0003', name: 'Baterai HX BL-49NX Infinix Smart', base: 119000 },
+    { id: 'PS-BHX-0006', name: 'Baterai HX BL-49JX Infinix Note 10', base: 116500 },
+    { id: 'PS-BHX-0005', name: 'Baterai HX BL-58CX Infinix Smart 7', base: 99000 },
+  ];
+  const catalog = lines.map((line) =>
+    product({
+      id: line.id,
+      sku: line.id,
+      name: line.name,
+      brand: 'HX',
+      category: 'Baterai',
+      suggestedRetailPrice: endUserPrice(line.base),
+    })
+  );
+  const priced = priceCart(
+    lines.map((line) => ({
+      productId: line.id,
+      sku: 'MURAH',
+      name: 'Salah',
+      brand: 'HX',
+      imageUrl: '',
+      unitPrice: 1,
+      quantity: 1,
+    })),
+    catalog
+  );
+  assert.deepEqual(
+    priced.items.map((item) => item.unitPrice),
+    lines.map((line) => endUserPrice(line.base))
+  );
+  assert.equal(priced.items[2].unitPrice, 151500);
+  assert.equal(priced.total, lines.reduce((sum, line) => sum + endUserPrice(line.base), 0));
+  assert.equal(priced.items.every((item) => item.unitPrice % 500 === 0), true);
 });
 
 test('missing, inactive, and unbounded carts are rejected, and empty stock still prices', () => {

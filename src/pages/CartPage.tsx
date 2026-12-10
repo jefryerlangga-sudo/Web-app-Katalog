@@ -4,8 +4,46 @@ import { useCatalog } from '../context/CatalogContext';
 import { ProductImage } from '../components/ProductImage';
 import { listMyOrders } from '../firebase/ordersService';
 import { readLoyaltySettings, readWallet } from '../firebase/loyaltyService';
-import { pointsDiscount } from '../lib/loyalty';
+import { earnsLoyalty, nextStarGap, pointsDiscount, pointsEarned, starForSpend, DEFAULT_LOYALTY_SETTINGS, LoyaltySettings } from '../lib/loyalty';
+import { isBatteryProduct } from '../lib/catalogKind';
 import { Order } from '../types/product';
+
+function CartPointEstimate({
+  cart,
+  products,
+  remainder,
+  monthSpend,
+  settings,
+}: {
+  cart: Array<{ productId: string; unitPrice: number; quantity: number }>;
+  products: Array<{ id?: string; sku: string; category: string }>;
+  remainder: number;
+  monthSpend: number;
+  settings: LoyaltySettings;
+}) {
+  let accessory = 0;
+  let battery = 0;
+  for (const item of cart) {
+    const product = products.find((entry) => (entry.id || entry.sku) === item.productId);
+    const gross = item.unitPrice * item.quantity;
+    if (product && isBatteryProduct(product)) battery += gross;
+    else accessory += gross;
+  }
+  const earned = pointsEarned(accessory, remainder, settings);
+  const spendAfter = monthSpend + battery;
+  const projected = starForSpend(spendAfter, settings);
+  const gap = nextStarGap(spendAfter, settings);
+  return (
+    <div className="rounded-2xl border border-emerald-500/30 bg-emerald-950/30 p-3 space-y-1" data-screen="perkiraan-poin">
+      <p className="text-[11px] font-black uppercase tracking-wide text-emerald-200">Perkiraan poin</p>
+      <p className="text-xs text-emerald-50">Pesanan ini: <strong>{earned.points} poin</strong> · sisa sebelumnya Rp{remainder.toLocaleString('id-ID')} · sisa baru Rp{earned.remainder.toLocaleString('id-ID')}</p>
+      <p className="text-xs text-emerald-50">Baterai bulan ini setelah pesanan: Rp{spendAfter.toLocaleString('id-ID')}</p>
+      <p className="text-xs text-emerald-50">Star bulan depan: {projected.level === 0 ? 'Belum' : `Star ${projected.level}`}</p>
+      {gap && <p className="text-[11px] text-emerald-100">Kurang Rp{(gap.target - spendAfter).toLocaleString('id-ID')} ke Star {gap.next}</p>}
+      <p className="text-[10px] text-emerald-200/80">Perkiraan. Poin masuk setelah admin mengonfirmasi pesanan.</p>
+    </div>
+  );
+}
 
 function checkoutErrorMessage(err: unknown, names: string[]): string {
   const raw = err instanceof Error ? err.message : String(err);
@@ -27,14 +65,16 @@ export const CartPage: React.FC = () => {
     checkout,
     user,
     userProfile,
-    priceTier,
+    products,
     setShowAuthModal,
     usingPreviewCatalog,
   } = useCatalog();
   const [points, setPoints] = useState(0);
-  const [redeemMin, setRedeemMin] = useState(10);
-  const [pointValue, setPointValue] = useState(1000);
+  const [remainder, setRemainder] = useState(0);
+  const [monthSpend, setMonthSpend] = useState(0);
+  const [settings, setSettings] = useState<LoyaltySettings>(DEFAULT_LOYALTY_SETTINGS);
   const [redeem, setRedeem] = useState(0);
+  const loyal = earnsLoyalty(userProfile?.role);
 
   const [phone, setPhone] = useState(userProfile?.phone || '');
   const [note, setNote] = useState('');
@@ -49,13 +89,14 @@ export const CartPage: React.FC = () => {
   }, [userProfile?.phone]);
 
   useEffect(() => {
-    if (!user || priceTier !== 'grosir') return;
-    readLoyaltySettings().then((settings) => {
-      setRedeemMin(settings.redeemMin);
-      setPointValue(settings.pointValue);
+    if (!user || !loyal) return;
+    readLoyaltySettings().then(setSettings);
+    readWallet(user.uid).then((wallet) => {
+      setPoints(wallet.points);
+      setRemainder(wallet.remainder);
+      setMonthSpend(wallet.monthBatterySpend);
     });
-    readWallet(user.uid).then((wallet) => setPoints(wallet.points));
-  }, [user, priceTier]);
+  }, [user, loyal]);
 
   useEffect(() => {
     if (!user) {
@@ -206,9 +247,11 @@ export const CartPage: React.FC = () => {
               </button>
             )}
 
-            {priceTier === 'grosir' && points >= redeemMin && (
+            {loyal && <CartPointEstimate cart={cart} products={products} remainder={remainder} monthSpend={monthSpend} settings={settings} />}
+
+            {loyal && points >= settings.redeemMin && (
               <label className="block space-y-1">
-                <span className="text-[10px] uppercase font-bold text-slate-400">Tukar poin ({points} tersedia, minimal {redeemMin})</span>
+                <span className="text-[10px] uppercase font-bold text-slate-400">Tukar poin ({points} tersedia, minimal {settings.redeemMin})</span>
                 <input
                   type="number"
                   min={0}
@@ -217,7 +260,7 @@ export const CartPage: React.FC = () => {
                   onChange={(event) => setRedeem(Math.max(0, Math.min(points, Math.floor(Number(event.target.value) || 0))))}
                   className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white"
                 />
-                <span className="text-[11px] text-emerald-300">Potongan Rp {pointsDiscount(redeem, { pointRupiah: 1, pointValue, redeemMin, expiryEnabled: false, expiryMonths: 12, starApplyNextMonth: true, tiers: [] }).toLocaleString('id-ID')}</span>
+                <span className="text-[11px] text-emerald-300">Potongan Rp {pointsDiscount(redeem, settings).toLocaleString('id-ID')}</span>
               </label>
             )}
 

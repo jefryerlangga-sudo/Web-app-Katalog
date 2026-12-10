@@ -4,6 +4,7 @@ import { db } from '../firebase/config';
 import { listOrdersForSales } from '../firebase/ordersService';
 import { useCatalog } from '../context/CatalogContext';
 import { shareLinks } from '../lib/salesRep';
+import { CustomerPointsPanel } from './CustomerPointsPanel';
 import type { Order, UserProfile } from '../types/product';
 
 export const SalesPage: React.FC = () => {
@@ -56,6 +57,7 @@ export const SalesPage: React.FC = () => {
           <p key={person.uid} className="text-xs text-slate-700">{person.displayName || person.email} · {person.email}</p>
         ))}
       </section>
+      <CustomerPointsPanel customers={people} />
       <section className="rounded-3xl bg-white border border-slate-200 p-4 space-y-2">
         <h2 className="text-sm font-black">Pesanan ({orders.length})</h2>
         {orders.map((order) => (

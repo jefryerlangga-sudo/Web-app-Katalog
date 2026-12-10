@@ -744,3 +744,136 @@ test('sales reads only their customers and orders and cannot see wholesale or re
     updatedAt: '2026-11-08T18:00:00.000Z',
   }));
 });
+
+test('end user battery checkout accepts the Rp500 price and rejects a stale grosir price', async () => {
+  const lines = [
+    { id: 'PS-BHX-0004', name: 'Baterai HX BL-51BX Infinix Hot 10/11/Note 8', base: 115000 },
+    { id: 'PS-BHX-0003', name: 'Baterai HX BL-49NX Infinix Smart', base: 119000 },
+    { id: 'PS-BHX-0006', name: 'Baterai HX BL-49JX Infinix Note 10', base: 116500 },
+    { id: 'PS-BHX-0005', name: 'Baterai HX BL-58CX Infinix Smart 7', base: 99000 },
+  ];
+  await seedBuyer('end-bat', 'endbat@example.com', 'end_user');
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const store = context.firestore();
+    for (const line of lines) {
+      await setDoc(doc(store, 'products', line.id), productFor(line.id, line.base, {
+        name: line.name,
+        brand: 'HX',
+        category: 'Baterai',
+        subcategory: 'Infinix',
+      }));
+    }
+    await setDoc(doc(store, 'products', 'PS-HX-FLOAT'), productFor('PS-HX-FLOAT', 116500.4, {
+      name: 'Baterai HX pecahan',
+      brand: 'HX',
+      category: 'Baterai',
+    }));
+  });
+  const endUser = dbFor('end-bat', 'endbat@example.com', true);
+  const items = lines.map((line) => {
+    const unitPrice = endUserPrice(line.base);
+    return {
+      productId: line.id,
+      sku: line.id,
+      name: line.name,
+      unitPrice,
+      quantity: 1,
+      lineTotal: unitPrice,
+    };
+  });
+  const total = items.reduce((sum, item) => sum + item.lineTotal, 0);
+  await assertSucceeds(saveOrder(endUser, 'ORD-BAT', orderPayload('end-bat', 'endbat@example.com', {
+    items,
+    itemCount: items.length,
+    subtotal: total,
+    total,
+  })));
+  const wrong = items.map((item, index) => (
+    index === 2 ? { ...item, unitPrice: lines[2].base, lineTotal: lines[2].base } : item
+  ));
+  const wrongTotal = wrong.reduce((sum, item) => sum + item.lineTotal, 0);
+  await assertFails(saveOrder(endUser, 'ORD-BAT-BAD', orderPayload('end-bat', 'endbat@example.com', {
+    items: wrong,
+    itemCount: wrong.length,
+    subtotal: wrongTotal,
+    total: wrongTotal,
+  })));
+  const floatPrice = endUserPrice(116500.4);
+  await assertSucceeds(saveOrder(endUser, 'ORD-FLOAT', orderPayload('end-bat', 'endbat@example.com', {
+    items: [{
+      productId: 'PS-HX-FLOAT',
+      sku: 'PS-HX-FLOAT',
+      name: 'Baterai HX pecahan',
+      unitPrice: floatPrice,
+      quantity: 1,
+      lineTotal: floatPrice,
+    }],
+    itemCount: 1,
+    subtotal: floatPrice,
+    total: floatPrice,
+  })));
+});
+
+test('a stale loyalty year cannot redeem points and a missing yearKey still can', async () => {
+  await seedBuyer('gros-1', 'gros@example.com', 'grosir');
+  await seedProduct();
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const store = context.firestore();
+    await setDoc(doc(store, 'loyaltySettings', 'config'), {
+      redeemMin: 10,
+      pointValue: 1000,
+      annualReset: true,
+    });
+    await setDoc(doc(store, 'loyaltyWallets', 'gros-1'), {
+      points: 50,
+      remainder: 20000,
+      yearKey: 2025,
+      starLevel: 2,
+      starOgTenths: 60,
+      starOtherTenths: 35,
+    });
+  });
+  const buyer = dbFor('gros-1', 'gros@example.com', true);
+  const priced = orderPayload('gros-1', 'gros@example.com', {
+    pointsDiscount: 10000,
+    pointsRedeemed: 10,
+    subtotal: RETAIL * 2,
+    total: RETAIL * 2 - 10000,
+  });
+  await assertFails(saveOrder(buyer, 'ORD-OLD-YEAR', priced));
+
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await updateDoc(doc(context.firestore(), 'loyaltyWallets', 'gros-1'), { yearKey: 2026 });
+  });
+  await assertSucceeds(saveOrder(buyer, 'ORD-THIS-YEAR', priced));
+
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await updateDoc(doc(context.firestore(), 'loyaltyWallets', 'gros-1'), { yearKey: deleteField() });
+  });
+  await assertSucceeds(saveOrder(buyer, 'ORD-UNSTAMPED', priced));
+
+  await assertSucceeds(updateDoc(doc(buyer, 'loyaltyWallets', 'gros-1'), { yearKey: 2026 }));
+  await assertFails(updateDoc(doc(buyer, 'loyaltyWallets', 'gros-1'), { points: 999, yearKey: 2026 }));
+
+  await seedBuyer('end-pts', 'endpts@example.com', 'end_user');
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), 'loyaltyWallets', 'end-pts'), { points: 50, yearKey: 2026 });
+  });
+  const endUser = dbFor('end-pts', 'endpts@example.com', true);
+  const endUnit = endUserPrice(RETAIL);
+  await assertFails(saveOrder(endUser, 'ORD-END-PTS', orderPayload('end-pts', 'endpts@example.com', {
+    items: [{
+      productId: PRODUCT_ID,
+      sku: 'ACC-ANK-001',
+      name: 'Anker 511 Nano',
+      unitPrice: endUnit,
+      quantity: 2,
+      lineTotal: endUnit * 2,
+    }],
+    itemCount: 2,
+    subtotal: endUnit * 2,
+    total: endUnit * 2 - 10000,
+    pointsDiscount: 10000,
+    pointsRedeemed: 10,
+  })));
+});

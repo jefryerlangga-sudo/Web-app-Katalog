@@ -6,23 +6,25 @@
 export const END_USER_MARKUP = 0.3;
 
 /** End-user prices round up to this many rupiah. */
-export const END_USER_PRICE_STEP = 100;
+export const END_USER_PRICE_STEP = 500;
 
 export type CatalogTier = 'grosir' | 'end_user';
 
 /**
  * Grosir pays the stored selling price.
- * End user pays that price + END_USER_MARKUP, rounded UP to the nearest Rp100.
+ * End user pays that price + 30%, rounded UP to the nearest Rp500.
  *
- * Integer math: ceil(base * 130 / 10000) * 100.
- * 130 is (1 + 0.30) * 100 and 10000 is 100 * END_USER_PRICE_STEP.
- * Exact hundreds stay put (Rp10.000 → Rp13.000). Rp10.001 → Rp13.100.
+ * Integer math, same as Firestore rules:
+ *   whole = round(base)
+ *   steps = (whole * 13 + 4999) // 5000
+ *   price = steps * 500
+ * 13 is (1 + 0.30) * 10. A price already on a Rp500 boundary stays.
+ * Rp87.900 (grosir 67.600) becomes Rp88.000. Rp87.200 (grosir 67.076) becomes Rp87.500.
  */
 export function endUserPrice(base: number): number {
   if (!Number.isFinite(base) || base <= 0) return 0;
   const whole = Math.round(base);
-  const numerator = Math.round((1 + END_USER_MARKUP) * 100);
-  const steps = Math.ceil((whole * numerator) / (100 * END_USER_PRICE_STEP));
+  const steps = Math.floor((whole * 13 + 4999) / 5000);
   return steps * END_USER_PRICE_STEP;
 }
 

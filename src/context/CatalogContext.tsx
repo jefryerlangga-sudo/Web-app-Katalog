@@ -26,6 +26,7 @@ import {
 } from '../firebase/config';
 import { trackAddToCart, trackCheckout, trackProductOpen } from '../firebase/analyticsClient';
 import { bumpCartDemand } from '../firebase/demandStats';
+import { earnsLoyalty } from '../lib/loyalty';
 import { activeStar, readLoyaltySettings, readWallet } from '../firebase/loyaltyService';
 import { promoIsLive, readPromoTier } from '../firebase/promoSettings';
 import { buildWhatsAppOrderLink, createOrder } from '../firebase/ordersService';
@@ -268,6 +269,8 @@ export const CatalogProvider: React.FC<{ children: React.ReactNode }> = ({ child
   });
   const isAdminRef = useRef(isAdmin);
   isAdminRef.current = isAdmin;
+  const salesRef = useRef(false);
+  salesRef.current = userProfile?.role === 'sales';
   const userRef = useRef(user);
   userRef.current = user;
 
@@ -323,7 +326,14 @@ export const CatalogProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   const setCurrentTab = useCallback(
     (tab: string) => {
-      if ((tab === 'admin' || tab === 'laporan') && !isAdminRef.current) {
+      if (tab === 'admin' && !isAdminRef.current) {
+        if (!userRef.current) {
+          setAuthOpen(true);
+          pushNav({ auth: true, account: false });
+        }
+        return;
+      }
+      if (tab === 'laporan' && !isAdminRef.current && !salesRef.current) {
         if (!userRef.current) {
           setAuthOpen(true);
           pushNav({ auth: true, account: false });
@@ -378,9 +388,11 @@ export const CatalogProvider: React.FC<{ children: React.ReactNode }> = ({ child
       applyingNav.current = true;
       setCatalogModeState(catalogModeFromPath(window.location.pathname));
       navRef.current = frame;
-      const tab = frame.tab === 'admin' || frame.tab === 'laporan'
+      const tab = frame.tab === 'admin'
         ? (isAdminRef.current ? frame.tab : 'home')
-        : frame.tab;
+        : frame.tab === 'laporan'
+          ? (isAdminRef.current || salesRef.current ? frame.tab : 'home')
+          : frame.tab;
       setCurrentTabState(tab);
       setAuthOpen(frame.auth);
       setAccountOpenState(frame.account);
@@ -408,10 +420,10 @@ export const CatalogProvider: React.FC<{ children: React.ReactNode }> = ({ child
   }, [isAdmin, viewMode]);
 
   useEffect(() => {
-    if (!isAdmin && (currentTab === 'admin' || currentTab === 'laporan')) {
-      setCurrentTabState('home');
-    }
-  }, [isAdmin, currentTab]);
+    const sales = userProfile?.role === 'sales';
+    if (!isAdmin && currentTab === 'admin') setCurrentTabState('home');
+    if (!isAdmin && !sales && currentTab === 'laporan') setCurrentTabState('home');
+  }, [isAdmin, currentTab, userProfile?.role]);
 
   useEffect(() => {
     localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cart));
@@ -889,7 +901,7 @@ export const CatalogProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
 
     let loyalty: { pointsRedeemed: number; pointValue: number; ogTenths: number; otherTenths: number } | undefined;
-    if (priceTier === 'grosir' && userProfile?.role !== 'sales') {
+    if (earnsLoyalty(userProfile?.role)) {
       const [settings, wallet] = await Promise.all([readLoyaltySettings(), readWallet(user.uid)]);
       const star = activeStar(wallet);
       loyalty = {

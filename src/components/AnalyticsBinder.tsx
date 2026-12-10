@@ -29,6 +29,7 @@ export function AnalyticsBinder() {
       email: user.email,
       name: user.displayName || userProfile?.displayName || 'Pelanggan',
       role,
+      salesRepCode: userProfile?.salesRepCode,
     });
     noteAnalyticsSession();
   }, [gate, user, userProfile, isAdmin]);
