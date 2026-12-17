@@ -30,6 +30,7 @@ export const HomePage: React.FC = () => {
     user,
     isAdmin,
     promo,
+    priceTier,
   } = useCatalog();
 
   const [selectedDevice, setSelectedDevice] = useState<string>('Semua');
@@ -91,7 +92,7 @@ export const HomePage: React.FC = () => {
   };
 
   const categories = listStorefrontCategories(activeProducts.map((item) => item.category));
-  const banners = usePromoBanners();
+  const banners = usePromoBanners(priceTier);
 
   return (
     <DesktopSplit

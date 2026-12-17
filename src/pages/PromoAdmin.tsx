@@ -28,7 +28,7 @@ export const PromoAdmin: React.FC = () => {
       <div className="grid grid-cols-2 gap-2">
         {(['grosir', 'end_user'] as PromoTierDoc[]).map((item) => (
           <button key={item} type="button" onClick={() => setTier(item)} className={`py-2 rounded-xl text-xs font-bold ${tier === item ? 'bg-orange-500 text-slate-950' : 'bg-slate-900 text-slate-300'}`}>
-            {item === 'grosir' ? 'Grosir' : 'End User'}
+            {item === 'grosir' ? 'Grosir (Customer)' : 'End User'}
           </button>
         ))}
       </div>

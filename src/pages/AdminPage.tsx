@@ -19,7 +19,7 @@ import { useOverlayHistory } from '../lib/overlayHistory';
 import { CUSTOMER_CATALOG_DELAY_NOTE, isStorefrontProduct, listStorefrontCategories } from '../config/app';
 import { AccountApprovals } from '../components/AccountApprovals';
 import { PromoAdmin } from './PromoAdmin';
-import { LoyaltyAdmin } from './LoyaltyPanels';
+import { LoyaltyAdmin, PromoSkuPointsAdmin } from './LoyaltyPanels';
 import { CustomerPointsPanel } from './CustomerPointsPanel';
 import { PromoBannerAdmin } from '../components/PromoBanners';
 import { SalesRepAdmin } from './SalesRepAdmin';
@@ -214,8 +214,9 @@ export const AdminPage: React.FC = () => {
       <SalesRepAdmin />
       <PromoAdmin />
       <LoyaltyAdmin />
+      <PromoSkuPointsAdmin />
       <PromoBannerAdmin />
-      <CustomerPointsPanel customers={accountDirectory} />
+      <CustomerPointsPanel customers={accountDirectory} canEdit={isAdmin} />
       {/* Header and Add Action */}
       <div className="bg-slate-800/90 border border-slate-700/80 p-4 rounded-3xl shadow-lg space-y-3">
         <div className="flex items-center justify-between">

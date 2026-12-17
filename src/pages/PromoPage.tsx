@@ -8,8 +8,8 @@ import { listPromoProducts } from '../lib/promo';
 import { BannerStack, usePromoBanners } from '../components/PromoBanners';
 
 export const PromoPage: React.FC = () => {
-  const { activeProducts, isAdmin, promo } = useCatalog();
-  const banners = usePromoBanners();
+  const { activeProducts, isAdmin, promo, priceTier } = useCatalog();
+  const banners = usePromoBanners(priceTier);
   const [brand, setBrand] = useState<string>('Semua');
 
   const listings = useMemo(() => listPromoProducts(activeProducts, promo), [activeProducts, promo]);

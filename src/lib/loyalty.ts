@@ -20,6 +20,8 @@ export interface LoyaltySettings {
   annualReset: boolean;
   starApplyNextMonth: boolean;
   tiers: StarTierSetting[];
+  /** Custom fixed points earned per unit for promo SKUs (Grosir/Customer only). */
+  promoSkuPoints?: Record<string, number>;
 }
 
 export interface LoyaltyLedgerEntry {
@@ -63,6 +65,7 @@ export const DEFAULT_LOYALTY_SETTINGS: LoyaltySettings = {
     { level: 2, minSpend: 3_000_000, ogTenths: 60, otherTenths: 35 },
     { level: 3, minSpend: 5_000_000, ogTenths: 100, otherTenths: 50 },
   ],
+  promoSkuPoints: {},
 };
 
 export function emptyWallet(monthKey = ''): LoyaltyWallet {
@@ -89,6 +92,38 @@ export function clampTenths(brand: string, tenths: number): number {
   return Math.min(value, hard);
 }
 
+export function normalizePromoSkuPoints(input: unknown): Record<string, number> {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return {};
+  const normalized: Record<string, number> = {};
+  for (const [rawKey, rawValue] of Object.entries(input)) {
+    const sku = String(rawKey || '').trim();
+    if (!sku) continue;
+    const parsed = Number(rawValue);
+    if (!Number.isFinite(parsed)) continue;
+    normalized[sku] = Math.max(0, Math.floor(parsed));
+  }
+  return normalized;
+}
+
+export function promoSkuPointsFor(sku: string, settings: LoyaltySettings): number | null {
+  const map = settings.promoSkuPoints;
+  if (!map) return null;
+  const wanted = String(sku || '').trim();
+  if (!wanted) return null;
+  if (Object.prototype.hasOwnProperty.call(map, wanted)) {
+    const parsed = Number(map[wanted]);
+    return Number.isFinite(parsed) ? Math.max(0, Math.floor(parsed)) : null;
+  }
+  const lower = wanted.toLowerCase();
+  for (const [key, rawValue] of Object.entries(map)) {
+    if (key.trim().toLowerCase() === lower) {
+      const parsed = Number(rawValue);
+      return Number.isFinite(parsed) ? Math.max(0, Math.floor(parsed)) : null;
+    }
+  }
+  return null;
+}
+
 export function clampSettings(input: LoyaltySettings): LoyaltySettings {
   const tiers = [1, 2, 3].map((level) => {
     const found = input.tiers.find((tier) => tier.level === level);
@@ -108,6 +143,7 @@ export function clampSettings(input: LoyaltySettings): LoyaltySettings {
     annualReset: input.annualReset !== false,
     starApplyNextMonth: input.starApplyNextMonth !== false,
     tiers,
+    promoSkuPoints: normalizePromoSkuPoints(input.promoSkuPoints),
   };
 }
 
@@ -186,6 +222,123 @@ export function pointsEarned(accessoryPaid: number, remainder: number, settings:
   const step = Math.max(1, settings.pointRupiah);
   const total = Math.max(0, Math.floor(accessoryPaid)) + Math.max(0, Math.floor(remainder));
   return { points: Math.floor(total / step), remainder: total % step };
+}
+
+export interface LoyaltyOrderLine {
+  productId?: string;
+  sku: string;
+  unitPrice: number;
+  quantity: number;
+  category?: string;
+  brand?: string;
+}
+
+export interface OrderLoyaltyBreakdown {
+  points: number;
+  regularPoints: number;
+  promoPoints: number;
+  remainder: number;
+  accessoryPaid: number;
+  batteryOg: number;
+  batteryOther: number;
+  batteryPaid: number;
+}
+
+export function calculateOrderLoyalty(
+  lines: LoyaltyOrderLine[],
+  catalog: Array<{ id?: string; sku: string; category: string; brand: string }>,
+  remainder: number,
+  settings: LoyaltySettings,
+  role?: string | null
+): OrderLoyaltyBreakdown {
+  const safeRemainder = Math.max(0, Math.floor(remainder));
+  if (role !== undefined && !earnsLoyalty(role)) {
+    return {
+      points: 0,
+      regularPoints: 0,
+      promoPoints: 0,
+      remainder: safeRemainder,
+      accessoryPaid: 0,
+      batteryOg: 0,
+      batteryOther: 0,
+      batteryPaid: 0,
+    };
+  }
+
+  let accessoryPaid = 0;
+  let batteryOg = 0;
+  let batteryOther = 0;
+  let promoPoints = 0;
+
+  for (const line of lines) {
+    const product = catalog.find(
+      (entry) => (line.productId && (entry.id || entry.sku) === line.productId) || entry.sku === line.sku
+    );
+    const category = line.category ?? product?.category ?? '';
+    const brand = line.brand ?? product?.brand ?? '';
+    const sku = String(line.sku || product?.sku || '').trim();
+    const qty = Math.max(0, Math.floor(line.quantity || 0));
+    const gross = Math.max(0, Math.floor((line.unitPrice || 0) * qty));
+    const customPts = promoSkuPointsFor(sku, settings);
+
+    if (category === 'Baterai') {
+      if (brand === 'OG') batteryOg += gross;
+      else batteryOther += gross;
+    } else if (customPts === null) {
+      accessoryPaid += gross;
+    }
+
+    if (customPts !== null) {
+      promoPoints += customPts * qty;
+    }
+  }
+
+  const earned = pointsEarned(accessoryPaid, safeRemainder, settings);
+  return {
+    points: earned.points + promoPoints,
+    regularPoints: earned.points,
+    promoPoints,
+    remainder: earned.remainder,
+    accessoryPaid,
+    batteryOg,
+    batteryOther,
+    batteryPaid: batteryOg + batteryOther,
+  };
+}
+
+export function adjustWalletPoints(
+  wallet: LoyaltyWallet,
+  delta: number,
+  now = new Date(),
+  annualReset = true,
+  note = 'Penyesuaian admin'
+): LoyaltyWallet {
+  const change = Math.trunc(Number(delta));
+  if (!Number.isFinite(change) || change === 0) {
+    throw new Error('Jumlah perubahan poin harus berupa angka selain 0');
+  }
+  const reset = applyYearReset(wallet, now, annualReset).wallet;
+  const nextPoints = reset.points + change;
+  if (nextPoints < 0) {
+    throw new Error('Poin customer tidak boleh negatif');
+  }
+  const year = jakartaYear(now);
+  const entry: LoyaltyLedgerEntry = {
+    orderId: note.trim() || 'Penyesuaian admin',
+    at: now.toISOString(),
+    earned: change > 0 ? change : 0,
+    redeemed: change < 0 ? Math.abs(change) : 0,
+    remainder: reset.remainder,
+    accessoryPaid: 0,
+    batteryOg: 0,
+    batteryOther: 0,
+  };
+  return {
+    ...reset,
+    points: nextPoints,
+    yearKey: year,
+    ledger: [...reset.ledger, entry].slice(-60),
+  };
 }
 
 export function starForSpend(spend: number, settings: LoyaltySettings): { level: 0 | 1 | 2 | 3; ogTenths: number; otherTenths: number } {

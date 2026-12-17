@@ -4,6 +4,7 @@ import test from 'node:test';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type JWTVerifyGetKey } from 'jose';
 import { handleBannerRequest, imageBytesMatch, isBannerPath, type BannerRuntime } from '../src/server/bannerHandler.ts';
 import { verifyFirebaseIdToken } from '../src/server/firebaseIdToken.ts';
+import { filterBannersByTier, parseBanners, replaceTierBanners } from '../src/firebase/banners.ts';
 
 const PROJECT = 'sonic-drummer-br6mz';
 const ADMIN = 'jefryerlangga@gmail.com';
@@ -216,4 +217,30 @@ test('image signatures and banner code do not use Firebase Storage or the privat
   assert.match(env, /BLOB_READ_WRITE_TOKEN/);
   assert.match(env, /BLOB_BANNER_READ_WRITE_TOKEN/);
   assert.match(env, /partshop-katalog-private/);
+});
+
+test('promo banners isolate grosir and end_user slots while keeping legacy banners in grosir', () => {
+  const parsed = parseBanners({
+    items: [
+      { id: 'legacy-1', url: 'https://cdn.example/legacy.jpg', path: 'promo-banners/legacy.jpg' },
+      { id: 'grosir-2', url: 'https://cdn.example/g2.jpg', path: 'promo-banners/g2.jpg', tier: 'grosir' },
+      { id: 'end-1', url: 'https://cdn.example/e1.jpg', path: 'promo-banners/e1.jpg', tier: 'end_user' },
+    ],
+  });
+
+  assert.equal(parsed.length, 3);
+  assert.equal(parsed[0].tier, 'grosir');
+
+  const grosirOnly = filterBannersByTier(parsed, 'grosir');
+  const endUserOnly = filterBannersByTier(parsed, 'end_user');
+  assert.deepEqual(grosirOnly.map((b) => b.id), ['legacy-1', 'grosir-2']);
+  assert.deepEqual(endUserOnly.map((b) => b.id), ['end-1']);
+  assert.deepEqual(filterBannersByTier(parsed, null), []);
+
+  // Reordering/removing inside end_user leaves grosir untouched
+  const afterEndEdit = replaceTierBanners(parsed, 'end_user', [
+    { id: 'end-2', url: 'https://cdn.example/e2.jpg', path: 'promo-banners/e2.jpg', tier: 'end_user' },
+  ]);
+  assert.deepEqual(filterBannersByTier(afterEndEdit, 'grosir').map((b) => b.id), ['legacy-1', 'grosir-2']);
+  assert.deepEqual(filterBannersByTier(afterEndEdit, 'end_user').map((b) => b.id), ['end-2']);
 });

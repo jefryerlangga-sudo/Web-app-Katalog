@@ -4,8 +4,15 @@ import { useCatalog } from '../context/CatalogContext';
 import { ProductImage } from '../components/ProductImage';
 import { listMyOrders } from '../firebase/ordersService';
 import { readLoyaltySettings, readWallet } from '../firebase/loyaltyService';
-import { earnsLoyalty, nextStarGap, pointsDiscount, pointsEarned, starForSpend, DEFAULT_LOYALTY_SETTINGS, LoyaltySettings } from '../lib/loyalty';
-import { isBatteryProduct } from '../lib/catalogKind';
+import {
+  DEFAULT_LOYALTY_SETTINGS,
+  LoyaltySettings,
+  calculateOrderLoyalty,
+  earnsLoyalty,
+  nextStarGap,
+  pointsDiscount,
+  starForSpend,
+} from '../lib/loyalty';
 import { Order } from '../types/product';
 
 function CartPointEstimate({
@@ -14,29 +21,26 @@ function CartPointEstimate({
   remainder,
   monthSpend,
   settings,
+  role,
 }: {
-  cart: Array<{ productId: string; unitPrice: number; quantity: number }>;
-  products: Array<{ id?: string; sku: string; category: string }>;
+  cart: Array<{ productId: string; sku: string; unitPrice: number; quantity: number }>;
+  products: Array<{ id?: string; sku: string; category: string; brand: string }>;
   remainder: number;
   monthSpend: number;
   settings: LoyaltySettings;
+  role?: string | null;
 }) {
-  let accessory = 0;
-  let battery = 0;
-  for (const item of cart) {
-    const product = products.find((entry) => (entry.id || entry.sku) === item.productId);
-    const gross = item.unitPrice * item.quantity;
-    if (product && isBatteryProduct(product)) battery += gross;
-    else accessory += gross;
-  }
-  const earned = pointsEarned(accessory, remainder, settings);
-  const spendAfter = monthSpend + battery;
+  const earned = calculateOrderLoyalty(cart, products, remainder, settings, role);
+  const spendAfter = monthSpend + earned.batteryPaid;
   const projected = starForSpend(spendAfter, settings);
   const gap = nextStarGap(spendAfter, settings);
   return (
     <div className="rounded-2xl border border-emerald-500/30 bg-emerald-950/30 p-3 space-y-1" data-screen="perkiraan-poin">
       <p className="text-[11px] font-black uppercase tracking-wide text-emerald-200">Perkiraan poin</p>
-      <p className="text-xs text-emerald-50">Pesanan ini: <strong>{earned.points} poin</strong> · sisa sebelumnya Rp{remainder.toLocaleString('id-ID')} · sisa baru Rp{earned.remainder.toLocaleString('id-ID')}</p>
+      <p className="text-xs text-emerald-50">
+        Pesanan ini: <strong>{earned.points} poin</strong>
+        {earned.promoPoints > 0 ? ` (termasuk ${earned.promoPoints} poin SKU promo)` : ''} · sisa sebelumnya Rp{remainder.toLocaleString('id-ID')} · sisa baru Rp{earned.remainder.toLocaleString('id-ID')}
+      </p>
       <p className="text-xs text-emerald-50">Baterai bulan ini setelah pesanan: Rp{spendAfter.toLocaleString('id-ID')}</p>
       <p className="text-xs text-emerald-50">Star bulan depan: {projected.level === 0 ? 'Belum' : `Star ${projected.level}`}</p>
       {gap && <p className="text-[11px] text-emerald-100">Kurang Rp{(gap.target - spendAfter).toLocaleString('id-ID')} ke Star {gap.next}</p>}
@@ -247,7 +251,7 @@ export const CartPage: React.FC = () => {
               </button>
             )}
 
-            {loyal && <CartPointEstimate cart={cart} products={products} remainder={remainder} monthSpend={monthSpend} settings={settings} />}
+            {loyal && <CartPointEstimate cart={cart} products={products} remainder={remainder} monthSpend={monthSpend} settings={settings} role={userProfile?.role} />}
 
             {loyal && points >= settings.redeemMin && (
               <label className="block space-y-1">
