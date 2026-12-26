@@ -86,29 +86,69 @@ function apiServerPlugin() {
       });
 
       server.middlewares.use('/api/ai-assistant', (req: any, res: any) => {
-        if (req.method === 'POST') {
-          let body = '';
-          req.on('data', (chunk: any) => {
-            body += chunk;
-          });
-          req.on('end', async () => {
-            try {
-              const data = JSON.parse(body);
-              const { handleAiAssistantQuery } = await server.ssrLoadModule('/src/server/aiHandler.ts');
-              const text = await handleAiAssistantQuery(data);
-              res.setHeader('Content-Type', 'application/json');
-              res.end(JSON.stringify({ text }));
-            } catch (err: any) {
-              console.error('Error handling AI query in dev middleware:', err);
-              res.statusCode = 500;
-              res.setHeader('Content-Type', 'application/json');
-              res.end(JSON.stringify({ error: err?.message || 'Server error' }));
-            }
-          });
-        } else {
-          res.statusCode = 404;
-          res.end();
-        }
+        const chunks: Buffer[] = [];
+        req.on('data', (chunk: Buffer) => {
+          chunks.push(chunk);
+        });
+        req.on('end', async () => {
+          try {
+            const { handleAiAssistantRequest } = await server.ssrLoadModule('/api/ai-assistant.ts');
+            const headers = new Headers();
+            const authorization = req.headers?.authorization;
+            if (authorization) headers.set('authorization', Array.isArray(authorization) ? authorization[0] : authorization);
+            if (req.headers?.['content-type']) headers.set('content-type', String(req.headers['content-type']));
+            const forwarded = req.headers?.['x-forwarded-for'];
+            headers.set('x-forwarded-for', String(forwarded || req.socket?.remoteAddress || 'local'));
+            const method = String(req.method || 'GET');
+            const response = await handleAiAssistantRequest(
+              new Request('http://localhost/api/ai-assistant', {
+                method,
+                headers,
+                body: method === 'GET' || method === 'HEAD' ? undefined : Buffer.concat(chunks).toString('utf8'),
+              })
+            );
+            res.statusCode = response.status;
+            response.headers.forEach((value: string, key: string) => {
+              res.setHeader(key, value);
+            });
+            res.end(Buffer.from(await response.arrayBuffer()));
+          } catch {
+            console.error('Error handling AI query in dev middleware');
+            res.statusCode = 500;
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({ error: 'Asisten sedang tidak tersedia' }));
+          }
+        });
+      });
+
+      server.middlewares.use('/api/notify-signup', (req: any, res: any) => {
+        const chunks: Buffer[] = [];
+        req.on('data', (chunk: Buffer) => {
+          chunks.push(chunk);
+        });
+        req.on('end', async () => {
+          try {
+            const { handleNotifySignup } = await server.ssrLoadModule('/api/notify-signup.ts');
+            const headers = new Headers();
+            const authorization = req.headers?.authorization;
+            if (authorization) headers.set('authorization', Array.isArray(authorization) ? authorization[0] : authorization);
+            if (req.headers?.['content-type']) headers.set('content-type', String(req.headers['content-type']));
+            headers.set('x-forwarded-for', String(req.headers?.['x-forwarded-for'] || req.socket?.remoteAddress || 'local'));
+            const method = String(req.method || 'GET');
+            const response = await handleNotifySignup(
+              new Request('http://localhost/api/notify-signup', {
+                method,
+                headers,
+                body: method === 'GET' || method === 'HEAD' ? undefined : Buffer.concat(chunks).toString('utf8'),
+              })
+            );
+            res.statusCode = response.status;
+            res.end(Buffer.from(await response.arrayBuffer()));
+          } catch {
+            res.statusCode = 500;
+            res.end();
+          }
+        });
       });
     },
   };

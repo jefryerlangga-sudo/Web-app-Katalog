@@ -5,6 +5,12 @@ import test from 'node:test';
 import { createApp } from '../server.ts';
 import { MAX_AI_BODY_BYTES, type AiRuntime } from '../src/server/aiHandler.ts';
 
+const verifyIdToken = async (idToken: string) => {
+  if (idToken !== 'user-token') throw new Error('bad token');
+  return { uid: 'uid-1', email: 'buyer@example.com', emailVerified: true };
+};
+const AUTH = { Authorization: 'Bearer user-token' };
+
 const catalog = [
   {
     sku: 'ACC-ROB-103',
@@ -24,7 +30,7 @@ const catalog = [
 ];
 
 async function withServer(runtime: AiRuntime, fn: (base: string) => Promise<void>) {
-  const server = createApp(runtime, { rateLimitPerMinute: 0 }).listen(0, '127.0.0.1');
+  const server = createApp(runtime, { rateLimitPerMinute: 0, verifyIdToken }).listen(0, '127.0.0.1');
   await once(server, 'listening');
   const address = server.address() as AddressInfo;
   try {
@@ -49,7 +55,7 @@ test('POST /api/ai-assistant falls back when no key is configured', async () => 
     async (base) => {
       const res = await fetch(`${base}/api/ai-assistant`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...AUTH },
         body: JSON.stringify({ prompt: 'kabel type-c', catalogContext: catalog }),
       });
       assert.equal(res.status, 200);
@@ -84,7 +90,7 @@ test('POST /api/ai-assistant returns mocked Grok text and hides the API key', as
     async (base) => {
       const res = await fetch(`${base}/api/ai-assistant`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...AUTH },
         body: JSON.stringify({ prompt: 'kabel', catalogContext: catalog, viewMode: 'sales' }),
       });
       const raw = await res.text();
@@ -104,7 +110,7 @@ test('POST /api/ai-assistant rate limit returns 429', async () => {
       baseUrl: 'https://api.x.ai/v1/chat/completions',
       fetchImpl: fetch,
     },
-    { rateLimitPerMinute: 1 }
+    { rateLimitPerMinute: 1, verifyIdToken }
   ).listen(0, '127.0.0.1');
   await once(server, 'listening');
   const port = (server.address() as AddressInfo).port;
@@ -112,12 +118,12 @@ test('POST /api/ai-assistant rate limit returns 429', async () => {
     const body = JSON.stringify({ prompt: 'halo', catalogContext: [] });
     const first = await fetch(`http://127.0.0.1:${port}/api/ai-assistant`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...AUTH },
       body,
     });
     const second = await fetch(`http://127.0.0.1:${port}/api/ai-assistant`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...AUTH },
       body,
     });
     assert.equal(first.status, 200);
@@ -140,7 +146,7 @@ test('POST /api/ai-assistant rejects invalid JSON', async () => {
     async (base) => {
       const res = await fetch(`${base}/api/ai-assistant`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...AUTH },
         body: '{',
       });
       assert.equal(res.status, 400);
@@ -162,13 +168,41 @@ test('POST /api/ai-assistant rejects a body over 512kb', async () => {
     async (base) => {
       const res = await fetch(`${base}/api/ai-assistant`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...AUTH },
         body: JSON.stringify({ prompt: 'a'.repeat(MAX_AI_BODY_BYTES) }),
       });
       const raw = await res.text();
       assert.equal(res.status, 413);
       assert.equal(raw, JSON.stringify({ error: 'Permintaan terlalu besar' }));
       assert.equal(raw.includes('xai-should-not-leak'), false);
+    }
+  );
+});
+
+test('POST /api/ai-assistant on Express rejects callers without a valid token', async () => {
+  await withServer(
+    {
+      apiKey: '',
+      model: 'grok-4.7',
+      baseUrl: 'https://api.x.ai/v1/chat/completions',
+      fetchImpl: async () => {
+        throw new Error('should not fetch');
+      },
+    },
+    async (base) => {
+      const body = JSON.stringify({ prompt: 'kabel type-c', catalogContext: catalog });
+      const missing = await fetch(base + '/api/ai-assistant', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body,
+      });
+      assert.equal(missing.status, 401);
+      const forged = await fetch(base + '/api/ai-assistant', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer forged' },
+        body,
+      });
+      assert.equal(forged.status, 401);
     }
   );
 });

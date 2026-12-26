@@ -18,9 +18,12 @@ function requestedRoleFromSession(): 'grosir' | 'end_user' | '' {
   return value === 'grosir' || value === 'end_user' ? value : '';
 }
 
-function notifyNewAccount(profile: UserProfile, requestedTier: string): void {
+async function notifyNewAccount(profile: UserProfile, requestedTier: string, user: User): Promise<void> {
   const salesRepCode = profile.salesRepCode || '';
+  // The endpoint only accepts the signed-up user's own verified ID token.
+  const idToken = await user.getIdToken();
   const body = JSON.stringify({
+    uid: user.uid,
     name: profile.displayName,
     email: profile.email,
     requestedTier: requestedTier || 'grosir',
@@ -28,9 +31,9 @@ function notifyNewAccount(profile: UserProfile, requestedTier: string): void {
     salesRepCode,
     salesRepName: knownSalesName(salesRepCode),
   });
-  fetch('/api/notify-signup', {
+  await fetch('/api/notify-signup', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
     body,
   }).catch(() => undefined);
 }
@@ -108,7 +111,7 @@ export async function ensureUserProfile(user: User): Promise<UserProfile> {
       updatedAt: now,
     };
     await setDoc(ref, created);
-    notifyNewAccount(created, asked);
+    void notifyNewAccount(created, asked, user).catch(() => undefined);
     return created;
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `${COLLECTION}/${user.uid}`);

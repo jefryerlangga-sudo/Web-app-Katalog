@@ -3,12 +3,14 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
 import {
-  handleAiAssistantQuery,
   MAX_AI_BODY_BYTES,
   runtimeFromEnv,
   type AiRuntime,
 } from './src/server/aiHandler';
+import { handleAiAssistantRequest } from './api/ai-assistant';
 import { handleBannerRequest } from './src/server/bannerHandler';
+import type { TokenVerifier } from './src/server/requestGuard';
+import { MemoryRateLimiter } from './src/server/requestGuard';
 import { handleCatalogRefresh, handleCatalogRequest, incomingCatalogRequest } from './src/server/catalogHandler';
 
 dotenv.config();
@@ -17,14 +19,17 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 export interface AppOptions {
-  /** Requests per IP per minute. 0 disables the limit (tests). */
+  /** Requests per IP and per uid per minute. 0 disables the limit (tests). */
   rateLimitPerMinute?: number;
+  /** Test hook for the Firebase ID token check. */
+  verifyIdToken?: TokenVerifier;
 }
 
 export function createApp(runtime: AiRuntime = runtimeFromEnv(), options: AppOptions = {}) {
   const app = express();
   const limit = options.rateLimitPerMinute ?? 30;
-  const hits = new Map<string, { count: number; resetAt: number }>();
+  const aiIpLimiter = new MemoryRateLimiter(limit, 60_000);
+  const aiUidLimiter = new MemoryRateLimiter(limit, 60_000);
 
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
@@ -86,23 +91,27 @@ export function createApp(runtime: AiRuntime = runtimeFromEnv(), options: AppOpt
   });
 
   app.post('/api/ai-assistant', async (req, res) => {
-    if (limit > 0) {
-      const ip = req.ip || req.socket.remoteAddress || 'local';
-      const now = Date.now();
-      const bucket = hits.get(ip);
-      if (!bucket || bucket.resetAt <= now) {
-        hits.set(ip, { count: 1, resetAt: now + 60_000 });
-      } else if (bucket.count >= limit) {
-        res.status(429).json({ error: 'Terlalu banyak permintaan. Coba lagi sebentar.' });
-        return;
-      } else {
-        bucket.count += 1;
-      }
-    }
-
+    // Same checks as the Vercel function: verified Firebase ID token, rate limit, validation.
+    const headers = new Headers({ 'content-type': 'application/json' });
+    const authorization = req.header('authorization');
+    if (authorization) headers.set('authorization', authorization);
+    headers.set('x-forwarded-for', req.ip || req.socket.remoteAddress || 'local');
     try {
-      const text = await handleAiAssistantQuery(req.body, runtime);
-      res.json({ text });
+      const response = await handleAiAssistantRequest(
+        new Request('http://localhost/api/ai-assistant', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(req.body ?? {}),
+        }),
+        runtime,
+        undefined,
+        { verify: options.verifyIdToken, ipLimiter: aiIpLimiter, uidLimiter: aiUidLimiter }
+      );
+      res.status(response.status);
+      response.headers.forEach((value, key) => {
+        res.setHeader(key, value);
+      });
+      res.send(await response.text());
     } catch {
       console.error('AI assistant error');
       res.status(500).json({ error: 'Asisten sedang tidak tersedia' });

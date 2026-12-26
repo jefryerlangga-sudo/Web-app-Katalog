@@ -3,7 +3,7 @@
  * XAI_API_KEY is read from the environment and is never returned to the client.
  */
 
-import { APP_NAME } from '../config/app';
+import { APP_NAME } from '../config/app.ts';
 
 export interface PublicCatalogItem {
   sku: string;
